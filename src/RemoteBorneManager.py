@@ -2056,7 +2056,9 @@ class RemoteBorneApp:
             # seconds. A probe runs only while SSHQueue is idle, so a running
             # script retains its requested priority over other SSH actions.
             monitor_interval = min(5, max(3, self.alive_interval))
-            heartbeat_timeout = min(4, self.ssh_timeout)
+            # PuTTY opens a new SSH session for each probe: honor the same
+            # connection budget as regular commands on slower chargers.
+            heartbeat_timeout = self.ssh_timeout
             self.log(
                 f"[ALIVE] Heartbeat every {monitor_interval}s "
                 f"(timeout {heartbeat_timeout}s)."
@@ -2162,11 +2164,11 @@ class RemoteBorneApp:
 
         cmd = (
             'echo "===TEMP==="; '
-            'grep -oiE "DerateDetails:.*" /var/aux/ChargerApp/derate.log 2>/dev/null | tail -1; '
+            'tail -n 600 /var/aux/ChargerApp/derate.log 2>/dev/null | grep -oiE "DerateDetails:.*" | tail -1; '
             'echo "===SOC==="; '
             # A vehicle may be absent: do not turn a missing SoC into a
             # transport failure that also hides the available temperatures.
-            'grep -oE "evPresentSo[Cc]: [0-9]+" /var/aux/ChargerApp/ChargerApp.log 2>/dev/null | tail -1 | grep -oE "[0-9]+" || true'
+            'tail -n 600 /var/aux/ChargerApp/ChargerApp.log 2>/dev/null | grep -oE "evPresentSo[Cc]: [0-9]+" | tail -1 | grep -oE "[0-9]+" || true'
         )
 
         def cb(res):
@@ -2247,7 +2249,7 @@ class RemoteBorneApp:
         queued = self.ssh_queue.execute(
             cmd,
             callback=cb,
-            timeout=min(self.ssh_timeout, 5),
+            timeout=self.ssh_timeout,
             command_type="monitor_temp_soc",
             label="Monitor Temp + SoC",
             silent=False,

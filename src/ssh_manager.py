@@ -65,7 +65,8 @@ class SSHManager:
             "network error",
             "fatal error",
             "connection timed out",
-            "timeout after",
+            # A local subprocess deadline is not proof of a transport loss.
+            # The heartbeat still confirms failures of `echo alive` explicitly.
             "software caused connection abort",
             "connection refused",
             "connection reset",
