@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import tkinter as tk
+import ttkbootstrap as ttk
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,8 +25,10 @@ def run(scale=1.3333):
     cfg['SSH']['host'] = ''
     errors = []
     with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.SSHManager.start') as initial_connect, patch('src.RemoteBorneManager.SSHManager.force_reconnect'), patch('src.machines_ui.messagebox.showerror', side_effect=lambda *a, **k: errors.append(a)):
-        workspace = MachinesWorkspace(cfg, Path(directory) / 'machines.ini', RemoteBorneApp)
-        workspace.root.tk.call('tk', 'scaling', scale)
+        root = ttk.Window(themename='flatly')
+        root.tk.call('tk', 'scaling', scale)
+        with patch('src.machines_ui.ttk.Window', return_value=root):
+            workspace = MachinesWorkspace(cfg, Path(directory) / 'machines.ini', RemoteBorneApp)
         workspace.root.report_callback_exception = lambda *args: errors.append(args)
         def settle(ms=100):
             workspace.root.after(ms, workspace.root.quit)
@@ -91,6 +94,16 @@ def run(scale=1.3333):
         assert b.ssh.backend.exec.call_count == 1
         workspace.open_profile(second)
         assert len(workspace.sessions) == 2
+        b.cosphi_mode_check.invoke(); settle()
+        assert b.use_cosphi_var.get()
+        assert str(b.active_entry.cget('state')) == 'disabled'
+        assert str(b.cosphi_active_entry.cget('state')) == 'normal'
+        b.cosphi_mode_check.invoke(); settle()
+        assert not b.use_cosphi_var.get()
+        assert str(b.active_entry.cget('state')) == 'normal'
+        assert b.ssh.backend.exec.call_count == 1
+        assert abs(b.active_entry.winfo_rooty() - b.cosphi_active_entry.winfo_rooty()) <= 2
+        assert abs(b.btn_send_power.winfo_rooty() - b.btn_send_cosphi.winfo_rooty()) <= 2
         for profile in (first, second):
             workspace.select_profile(profile.id)
             settle()
@@ -101,6 +114,10 @@ def run(scale=1.3333):
         settle()
         a._apply_theme('flatly')
         settle()
+        for app in (a, b):
+            assert app.log_text.cget('background') == '#18232f'
+            assert app.log_text.cget('foreground') == '#e7edf2'
+        assert b.btn_disconnect.winfo_width() < workspace.root.winfo_width() // 4
         # Full-width legacy panels under a single-row selector, with no tabs.
         assert not any(child.winfo_class() in ('TNotebook', 'Treeview') for child in workspace.view.winfo_children())
         assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 8

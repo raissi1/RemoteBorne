@@ -18,8 +18,15 @@ Elle ajoute une **liste déroulante de bornes sur une seule ligne sous les logos
   **Exit** ferme l'application, comme avant.
 
 Il n'y a ni panneau latéral, ni rangée d'onglets, ni bandeau de cible supplémentaire.
-Le petit cadre « Mes bornes » est intégré juste sous les logos et le nom
-de l’application : choix et connexion à gauche, gestion des profils à droite.
+Le bandeau « Mes bornes » est intégré juste sous les logos et le nom de
+l’application. La liste, Connecter, Ajouter, Modifier et Supprimer sont regroupés
+à gauche dans une ligne compacte, séparée des panneaux par un trait discret.
+
+La présentation reprend la maquette validée : connexion sur une ligne avec des
+boutons de taille normale, carte Test Configuration indépendante, champs P/Q et
+CosPhi et boutons Send alignés, titres courts et boutons compacts. Les logos et
+les menus d'origine sont conservés. Le bloc de logs reste sombre dans les deux
+thèmes, y compris au premier affichage.
 Les panneaux RBM existants conservent toute la largeur. Les logs disposent
 d’une zone réservée en bas, entièrement visible au redimensionnement.
 Sur petit écran, seul le haut de l’interface défile ; les logs restent accessibles. L'interface complète et

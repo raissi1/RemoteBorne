@@ -527,6 +527,8 @@ class RemoteBorneApp:
         # ---------- UI ----------
         self._build_menu()
         self._build_layout()
+        # ttkbootstrap builds some styles lazily when the first widget exists.
+        self._configure_ui_styles()
         self._set_led(False)
         self._update_controls_state()
         self._start_ui_connection_guard()
@@ -849,7 +851,7 @@ class RemoteBorneApp:
         )
         self.style.configure(
             "Section.TLabelframe.Label",
-            font=ui_font(self.root, 10),
+            font=(*ui_font(self.root, 9)[:2], "bold"),
         )
         self.style.configure(
             "Nav.TButton",
@@ -859,18 +861,29 @@ class RemoteBorneApp:
         self.style.configure(
             "Action.TButton",
             font=ui_font(self.root, 9),
-            padding=(10, 5),
+            padding=(8, 3),
         )
         self.style.configure(
             "Wide.TButton",
             font=ui_font(self.root, 9),
-            padding=(10, 6),
+            padding=(8, 3),
         )
         self.style.configure(
             "Monitor.TButton",
             font=ui_font(self.root, 9),
             padding=(9, 3),
         )
+
+        colors = self.style.colors
+        outline = self.style.lookup("warning.TLabel", "foreground") or colors.warning
+        disabled = self.style.lookup("TButton", "foreground", ("disabled",))
+        self.style.configure("Disconnect.TButton", font=ui_font(self.root, 9),
+                             padding=(8, 3), background=colors.bg,
+                             foreground=colors.fg, bordercolor=outline)
+        self.style.map("Disconnect.TButton",
+                       foreground=[("disabled", disabled), ("!disabled", colors.fg)],
+                       background=[("!disabled", colors.bg)],
+                       bordercolor=[("disabled", colors.border), ("!disabled", outline)])
 
     def _build_layout(self):
         self._configure_ui_styles()
@@ -890,8 +903,8 @@ class RemoteBorneApp:
 
         # Keep the control area compact and use any additional display height
         # for operational evidence in Logs rather than empty space.
-        main.grid_columnconfigure(0, weight=1)
-        main.grid_columnconfigure(1, weight=1)
+        main.grid_columnconfigure(0, weight=2)
+        main.grid_columnconfigure(1, weight=3)
         main.grid_rowconfigure(0, weight=0)
         main.grid_rowconfigure(1, weight=1)
 
@@ -1052,67 +1065,36 @@ class RemoteBorneApp:
         right_top.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         right_top.grid_columnconfigure(0, weight=1)
 
-        # Status row
+        # Connection details, indicator and normal-sized actions share one row.
         status_row = ttk.Frame(right_top)
-        status_row.grid(row=0, column=0, sticky="ew", pady=(0, 4))
-        status_row.grid_columnconfigure(1, weight=1)
-
-        self.ip_label = ttk.Label(
-            status_row, text=f"IP: {self.host or '-'}", style="Status.TLabel", anchor="w"
-        )
+        status_row.grid(row=0, column=0, sticky="ew")
+        status_row.grid_columnconfigure(2, weight=1)
+        self.ip_label = ttk.Label(status_row, text=f"IP: {self.host or '-'}",
+                                  style="Status.TLabel", anchor="w")
         self.ip_label.grid(row=0, column=0, sticky="w")
-
-        self.user_label = ttk.Label(
-            status_row, text=f"User: {self.user or '-'}", style="Status.TLabel", anchor="w"
-        )
-        self.user_label.grid(row=1, column=0, sticky="w")
-        
-        #ttk.Label(status_row, textvariable=self.temp_var).grid(row=2, column=0, sticky="w")
-        #ttk.Label(status_row, textvariable=self.soc_var).grid(row=3, column=0, sticky="w")
-        
-        self.led_canvas = tk.Canvas(
-            status_row, width=20, height=20, highlightthickness=0
-        )
-        self.led_canvas.grid(row=0, column=1, rowspan=2, sticky="e", padx=8)
-
-        ttk.Label(
-            status_row,
-            textvariable=self.status_var,
-        ).grid(row=0, column=2, rowspan=2, sticky="e")
-
-        # Connection buttons
-        btn_row = ttk.Frame(right_top)
-        btn_row.grid(row=1, column=0, sticky="ew")
-        btn_row.grid_columnconfigure(0, weight=1)
-        btn_row.grid_columnconfigure(1, weight=1)
-        btn_row.grid_columnconfigure(2, weight=1)
-
-        self.btn_connect = ttk.Button(
-            btn_row,
-            text="Connect",
-            style="Success.TButton",
-            command=self.force_reconnect,
-        )
-        self.btn_connect.grid(row=0, column=0, padx=2, pady=2, sticky="ew")
-
-        self.btn_disconnect = ttk.Button(
-            btn_row,
-            text="Disconnect",
-            style="Warning.TButton",
-            command=self._manual_disconnect,
-        )
-        self.btn_disconnect.grid(row=0, column=1, padx=2, pady=2, sticky="ew")
-
-        self.btn_exit = ttk.Button(
-            btn_row, text="Exit", style="Secondary.TButton", command=self.on_exit
-        )
-        self.btn_exit.grid(row=0, column=2, padx=2, pady=2, sticky="ew")
+        self.user_label = ttk.Label(status_row, text=f"User: {self.user or '-'}",
+                                    style="Status.TLabel", anchor="w")
+        self.user_label.grid(row=0, column=1, sticky="w", padx=(12, 0))
+        self.led_canvas = tk.Canvas(status_row, width=20, height=20, highlightthickness=0)
+        self.led_canvas.grid(row=0, column=3, padx=(8, 4))
+        ttk.Label(status_row, textvariable=self.status_var, style="Status.TLabel").grid(row=0, column=4, sticky="e")
+        ttk.Separator(status_row, orient="vertical").grid(row=0, column=5, sticky="ns", padx=10)
+        btn_row = ttk.Frame(status_row)
+        btn_row.grid(row=0, column=6, sticky="e")
+        self.btn_connect = ttk.Button(btn_row, text="Connect", width=7,
+                                      bootstyle="secondary-outline", padding=(8, 3), command=self.force_reconnect)
+        self.btn_connect.grid(row=0, column=0, padx=(0, 6))
+        self.btn_disconnect = ttk.Button(btn_row, text="Disconnect", width=10,
+                                         style="Disconnect.TButton", command=self._manual_disconnect)
+        self.btn_disconnect.grid(row=0, column=1, padx=(0, 6))
+        self.btn_exit = ttk.Button(btn_row, text="Exit", width=5, padding=(8, 3), command=self.on_exit)
+        self.btn_exit.grid(row=0, column=2)
 
         # File actions
         file_actions = ttk.Labelframe(
-            right_top, text="Test Configuration", style="Section.TLabelframe", padding=5
+            right_stack, text="Test Configuration", style="Section.TLabelframe", padding=5
         )
-        file_actions.grid(row=2, column=0, sticky="nsew", pady=(4, 0))
+        file_actions.grid(row=1, column=0, sticky="ew", pady=(0, 4))
 
         # Layout tuned for long labels: short actions on first row,
         # long actions on a second row with wider buttons.
@@ -1183,9 +1165,10 @@ class RemoteBorneApp:
         em_frame = ttk.Labelframe(
             right_stack, text="Energy Manager Controls", style="Section.TLabelframe", padding=5
         )
-        em_frame.grid(row=1, column=0, sticky="ew")
-        em_frame.grid_columnconfigure(0, weight=1)
-        em_frame.grid_columnconfigure(1, weight=1)
+        em_frame.grid(row=2, column=0, sticky="nsew")
+        em_frame.grid_rowconfigure(1, weight=1)
+        em_frame.grid_columnconfigure(0, weight=1, uniform="energy_columns")
+        em_frame.grid_columnconfigure(1, weight=1, uniform="energy_columns")
 
         # Validateur float commun à tous les champs P/Q/CosPhi
         vcmd_float = (self.root.register(self._validate_float_key), "%P")
@@ -1274,7 +1257,7 @@ class RemoteBorneApp:
         pq_frame.grid_columnconfigure(1, weight=0)
         pq_frame.grid_columnconfigure(3, weight=0)
 
-        ttk.Label(pq_frame, text="Active (P) [W]:").grid(row=0, column=0, sticky="w")
+        ttk.Label(pq_frame, text="Active (P) [W]:").grid(row=1, column=0, sticky="w")
         self.active_entry = ttk.Entry(
             pq_frame,
             width=10,
@@ -1282,12 +1265,12 @@ class RemoteBorneApp:
             validate="key",
             validatecommand=vcmd_float,
         )
-        self.active_entry.grid(row=0, column=1, sticky="w", padx=(5, 12), pady=2)
+        self.active_entry.grid(row=1, column=1, sticky="w", padx=(5, 12), pady=2)
         # Default value for active
         self.active_entry.insert(0, "0")
 
         ttk.Label(pq_frame, text="Reactive (Q) [var]:").grid(
-            row=0, column=2, sticky="w"
+            row=1, column=2, sticky="w"
         )
         self.reactive_entry = ttk.Entry(
             pq_frame,
@@ -1296,7 +1279,7 @@ class RemoteBorneApp:
             validate="key",
             validatecommand=vcmd_float,
         )
-        self.reactive_entry.grid(row=0, column=3, sticky="w", padx=(5, 0), pady=2)
+        self.reactive_entry.grid(row=1, column=3, sticky="w", padx=(5, 0), pady=2)
         # An empty Q field means that no reactive-power option is sent.
 
         self.btn_send_power = ttk.Button(
@@ -1306,13 +1289,13 @@ class RemoteBorneApp:
             command=self.send_power_command,
         )
         self.btn_send_power.grid(
-            row=1, column=0, columnspan=3, pady=(4, 0), sticky="ew"
+            row=2, column=0, columnspan=2, pady=(6, 0), sticky="ew"
         )
         self.btn_send_power.configure(padding=(8, 3))
         self.btn_idle = ttk.Button(
             pq_frame, text="Mode Idle", command=self.send_idle_command, padding=(8, 3)
         )
-        self.btn_idle.grid(row=1, column=3, sticky="ew", padx=(4, 0), pady=(4, 0))
+        self.btn_idle.grid(row=2, column=2, columnspan=2, sticky="ew", padx=(6, 0), pady=(6, 0))
 
         # CosPhi
         cosphi_frame = ttk.Labelframe(
@@ -1322,12 +1305,20 @@ class RemoteBorneApp:
         cosphi_frame.grid_columnconfigure(1, weight=0)
         cosphi_frame.grid_columnconfigure(3, weight=0)
 
-        ttk.Checkbutton(
+        self.cosphi_mode_check = ttk.Checkbutton(
             cosphi_frame,
             text="Use CosPhi mode",
             variable=self.use_cosphi_var,
             command=self._on_cosphi_toggle,
-        ).grid(row=0, column=0, columnspan=4, sticky="w")
+        )
+        self.cosphi_mode_check.grid(row=0, column=0, columnspan=4, sticky="w")
+        pq_frame.grid_rowconfigure(1, weight=1)
+        cosphi_frame.grid_rowconfigure(1, weight=1)
+        def align_mode_row(_event=None):
+            pq_frame.grid_rowconfigure(0, minsize=self.cosphi_mode_check.winfo_reqheight())
+        self.cosphi_mode_check.bind('<Configure>', align_mode_row, add='+')
+        self.cosphi_mode_check.bind('<<ThemeChanged>>', align_mode_row, add='+')
+        align_mode_row()
 
         ttk.Label(cosphi_frame, text="Active (P) [W]:").grid(
             row=1, column=0, sticky="w"
@@ -1354,7 +1345,8 @@ class RemoteBorneApp:
             validatecommand=vcmd_float,
         )
         self.cosphi_entry.grid(row=1, column=3, sticky="w", padx=(5, 0), pady=2)
-        # A neutral value is inserted when CosPhi mode is enabled or sent.
+        # The existing default is neutral CosPhi=1; show it before activation.
+        self.cosphi_entry.insert(0, "1")
 
         self.btn_send_cosphi = ttk.Button(
             cosphi_frame,
@@ -1363,7 +1355,7 @@ class RemoteBorneApp:
             command=self.send_cosphi_command,
         )
         self.btn_send_cosphi.grid(
-            row=2, column=0, columnspan=4, pady=(4, 0), sticky="ew"
+            row=2, column=0, columnspan=4, pady=(6, 0), sticky="ew"
         )
         self.btn_send_cosphi.configure(padding=(8, 3))
 
@@ -1393,6 +1385,8 @@ class RemoteBorneApp:
             command=self.reboot_device,
         )
         self.btn_reboot.grid(row=0, column=1, padx=3, pady=3, sticky="ew")
+        for action in (self.btn_restart_services, self.btn_reboot, self.btn_read_pn, self.btn_read_last_active_power):
+            action.configure(padding=(8, 3))
 
         # ttk.Label(
             # srv_frame,
@@ -1473,6 +1467,13 @@ class RemoteBorneApp:
 
         # style du log en fonction du thème
         self._style_logs()
+        def restore_console(_event=None):
+            def apply():
+                if not self._closing and self.log_text.winfo_exists():
+                    self._style_logs()
+            self.root.after_idle(apply)
+        self.log_text.bind('<<ThemeChanged>>', restore_console, add='+')
+        restore_console()
         fit_pending = [None]
         def fit_viewport():
             fit_pending[0] = None
