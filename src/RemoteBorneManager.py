@@ -876,8 +876,15 @@ class RemoteBorneApp:
         self._configure_ui_styles()
 
         # ----- MAIN -----
-        scroll = ScrollableFrame(self.root)
-        scroll.pack(fill="both", expand=True)
+        layout = ttk.Frame(self.root)
+        layout.pack(fill="both", expand=True)
+        layout.grid_propagate(False)
+        layout.columnconfigure(0, weight=1)
+        layout.rowconfigure(0, weight=1)
+        layout.rowconfigure(1, weight=2)
+        scroll = ScrollableFrame(layout)
+        scroll.grid(row=0, column=0, sticky="nsew")
+        self._main_scroll = scroll
         main = ttk.Frame(scroll.content)
         main.pack(fill="both", expand=True)
 
@@ -887,7 +894,6 @@ class RemoteBorneApp:
         main.grid_columnconfigure(1, weight=1)
         main.grid_rowconfigure(0, weight=0)
         main.grid_rowconfigure(1, weight=1)
-        main.grid_rowconfigure(2, weight=2)
 
         # ----- HEADER (logos + titre + status) -----
         header = ttk.Frame(main)
@@ -1438,23 +1444,21 @@ class RemoteBorneApp:
 
         # ----- BOTTOM : LOGS -----
         log_frame = ttk.Labelframe(
-            main, text="Logs", style="Section.TLabelframe", padding=5
+            layout, text="Logs", style="Section.TLabelframe", padding=5
         )
+        self._main_log_frame = log_frame
         log_frame.grid(
-            row=2, column=0, columnspan=2, sticky="nsew", padx=10, pady=(0, 10)
+            row=1, column=0, sticky="nsew", padx=10, pady=(0, 10)
         )
 
-        # On large displays, the log grows into the remaining area. Its
-        # requested height still keeps the operational controls prioritized
-        # on compact laptop screens.
-        main.grid_rowconfigure(2, weight=2)
+        # Logs remain in a reserved footer outside the controls' scroll area.
 
         log_frame.grid_columnconfigure(0, weight=1)
         log_frame.grid_rowconfigure(0, weight=1)
 
         self.log_text = tk.Text(
             log_frame,
-            height=5,
+            height=3,
             wrap="word",
             state="disabled",
         )
@@ -1469,6 +1473,29 @@ class RemoteBorneApp:
 
         # style du log en fonction du thème
         self._style_logs()
+        fit_pending = [None]
+        def fit_viewport():
+            fit_pending[0] = None
+            if self._closing or not layout.winfo_exists():
+                return
+            footer = log_frame.winfo_reqheight() + 10
+            controls = min(main.winfo_reqheight(), max(0, layout.winfo_height() - footer))
+            if layout.rowconfigure(0)['minsize'] != controls:
+                layout.rowconfigure(0, minsize=controls)
+            if layout.rowconfigure(1)['minsize'] != footer:
+                layout.rowconfigure(1, minsize=footer)
+        def request_fit(_event=None):
+            if fit_pending[0] is None:
+                fit_pending[0] = self.root.after_idle(fit_viewport)
+        def cleanup(event):
+            if event.widget is layout and fit_pending[0] is not None:
+                self.root.after_cancel(fit_pending[0])
+                fit_pending[0] = None
+        layout.bind('<Configure>', request_fit, add='+')
+        main.bind('<Configure>', request_fit, add='+')
+        log_frame.bind('<Configure>', request_fit, add='+')
+        layout.bind('<Destroy>', cleanup, add='+')
+        request_fit()
 
     # ==================================================================
     # LOG & LED

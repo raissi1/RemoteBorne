@@ -19,7 +19,9 @@ Elle ajoute une **liste déroulante de bornes sur une seule ligne sous les logos
 
 Il n'y a ni panneau latéral, ni rangée d'onglets, ni bandeau de cible supplémentaire.
 Le sélecteur est intégré juste sous les logos et le nom de l’application.
-Les panneaux RBM existants conservent toute la largeur. L'interface complète et
+Les panneaux RBM existants conservent toute la largeur. Les logs disposent
+d’une zone réservée en bas, entièrement visible au redimensionnement.
+Sur petit écran, seul le haut de l’interface défile ; les logs restent accessibles. L'interface complète et
 les menus classiques sont disponibles dès le lancement, même sans connexion.
 Sélectionner une borne fermée affiche ses propres panneaux déconnectés, jamais
 les données ou les commandes d'une autre borne. Aucun écran d'accueil ne masque

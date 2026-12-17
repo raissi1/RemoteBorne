@@ -188,11 +188,22 @@ def run(scale=1.3333):
             workspace.bar.delete_button.invoke(); settle()
         assert added.id not in [p.id for p in workspace.store.load()]
         workspace.select_profile(second.id); settle()
-        for width, height in ((1450, 900), (1024, 650)):
+        for width, height in ((1920, 1040), (1366, 720), (1024, 650)):
             workspace.root.geometry(f'{width}x{height}')
             settle()
             assert b.btn_send_power.winfo_exists() and b.btn_send_cosphi.winfo_exists()
             assert b.btn_idle.winfo_exists()
+            # The entire log footer stays inside the window at every size,
+            # regardless of the upper controls' minimum requested height.
+            for log_widget in (b._main_log_frame, b.log_text):
+                assert log_widget.winfo_ismapped()
+                assert log_widget.winfo_rooty() >= workspace.root.winfo_rooty()
+                assert log_widget.winfo_rooty() + log_widget.winfo_height() <= workspace.root.winfo_rooty() + workspace.root.winfo_height()
+            assert b.log_text.winfo_height() >= b.log_text.winfo_reqheight()
+            assert b._main_scroll.canvas.winfo_rooty() + b._main_scroll.canvas.winfo_height() <= b._main_log_frame.winfo_rooty()
+            if width == 1920 and scale <= 2:
+                for control in (b.btn_monitor, b.btn_restart_services, b.btn_reboot, b.btn_send_power, b.btn_send_cosphi, b.btn_idle):
+                    assert control.winfo_rooty() + control.winfo_height() <= b._main_scroll.canvas.winfo_rooty() + b._main_scroll.canvas.winfo_height(), str(control)
             assert b.root.winfo_width() >= workspace.root.winfo_width() - 24
             assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 8
             for control in (workspace.profile_combo, workspace.connect_button, workspace.edit_button, workspace.bar.delete_button):
