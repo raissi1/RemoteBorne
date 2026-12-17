@@ -1,7 +1,7 @@
 # V18 — Mes bornes et Idle
 
 Cette branche conserve les panneaux, les thèmes et les fonctions de la V17.1.
-Elle ajoute une **liste déroulante de bornes sur une seule ligne en haut** et le bouton
+Elle ajoute une **liste déroulante de bornes sur une seule ligne sous les logos et le titre** et le bouton
 **Mode Idle** à côté de **Send**, dans la zone **P / Q Setpoint** existante.
 
 ## Utilisation
@@ -17,6 +17,7 @@ Elle ajoute une **liste déroulante de bornes sur une seule ligne en haut** et l
   Une commande, un transfert ou une séquence doit être terminé avant fermeture.
 
 Il n'y a ni panneau latéral, ni rangée d'onglets, ni bandeau de cible supplémentaire.
+Le sélecteur est intégré juste sous les logos et le nom de l’application.
 Les panneaux RBM existants conservent toute la largeur. Sélectionner une borne
 fermée affiche son invitation à se connecter, jamais les commandes d'une autre borne.
 

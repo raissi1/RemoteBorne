@@ -917,6 +917,10 @@ class RemoteBorneApp:
         if self.logo_right:
             ttk.Label(right_logo_fr, image=self.logo_right).pack(anchor="e")
 
+        machine_selector = getattr(self.root, "build_machine_selector", None)
+        if callable(machine_selector):
+            machine_selector(header)
+
         # ----- LEFT : FILE BROWSER -----
         left = ttk.Labelframe(
             main,

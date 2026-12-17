@@ -79,8 +79,16 @@ def run(scale=1.3333):
         settle()
         # Full-width legacy panels under a single-row selector, with no tabs.
         assert not any(child.winfo_class() in ('TNotebook', 'Treeview') for child in workspace.view.winfo_children())
-        assert workspace.bar.winfo_height() <= workspace.connect_button.winfo_height() + 8
+        assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 8
         assert workspace.active_session()['pane'].winfo_width() >= workspace.root.winfo_width() - 24
+        # The selector is below the original logo/title row, inside its header.
+        for profile in (first, second):
+            workspace.select_profile(profile.id); settle()
+            row = workspace.bar
+            header = row.master
+            logos_and_title = [child for child in header.winfo_children() if child is not row]
+            assert row.winfo_rooty() >= max(child.winfo_rooty() + child.winfo_height() for child in logos_and_title)
+            assert row.master is not workspace.root
         # Drive the actual combo event: selecting an unopened profile must hide
         # the previous target's controls, while preserving both SSH connections.
         third = MachineProfile.new(name='Borne essais', host='192.168.1.68')
@@ -147,7 +155,7 @@ def run(scale=1.3333):
             assert b.btn_send_power.winfo_exists() and b.btn_send_cosphi.winfo_exists()
             assert b.btn_idle.winfo_exists()
             assert b.root.winfo_width() >= workspace.root.winfo_width() - 24
-            assert workspace.bar.winfo_height() <= workspace.connect_button.winfo_height() + 8
+            assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 8
             for control in (workspace.profile_combo, workspace.connect_button, workspace.edit_button):
                 assert control.winfo_rootx() >= workspace.root.winfo_rootx()
                 assert control.winfo_rootx() + control.winfo_width() <= workspace.root.winfo_rootx() + workspace.root.winfo_width()

@@ -12,10 +12,10 @@ import ttkbootstrap as ttk
 
 try:
     from .machine_profiles import MachineProfile, ProfileStore, session_config
-    from .utils_ui import apply_window_icon, center_window
+    from .utils_ui import apply_window_icon, center_window, ui_font
 except ImportError:
     from machine_profiles import MachineProfile, ProfileStore, session_config
-    from utils_ui import apply_window_icon, center_window
+    from utils_ui import apply_window_icon, center_window, ui_font
 
 
 class SessionPane(ttk.Frame):
@@ -180,36 +180,93 @@ class MachinesWorkspace:
         self._poll()
 
     def _build(self):
-        # One toolbar only: the original operating panels retain all width.
-        self.bar = ttk.Frame(self.root, padding=(8, 3))
-        self.bar.pack(fill='x')
-        self.bar.columnconfigure(1, weight=1)
-        self.bar.columnconfigure(6, weight=2)
-        ttk.Label(self.bar, text='Borne :').grid(row=0, column=0, padx=(0, 6))
-        self.profile_combo = ttk.Combobox(self.bar, state='readonly', width=40)
-        self.profile_combo.grid(row=0, column=1, sticky='ew')
-        self.profile_combo.bind('<<ComboboxSelected>>', self._selection_changed)
-        self.profile_combo.bind('<Return>', self.connect_selected)
-        self.connect_button = ttk.Button(self.bar, text='Connecter', command=self.connect_selected, padding=(8, 3))
-        self.connect_button.grid(row=0, column=2, padx=(6, 0))
-        ttk.Button(self.bar, text='+ Ajouter', command=self.add_profile, padding=(8, 3)).grid(row=0, column=3, padx=(6, 0))
-        self.edit_button = ttk.Button(self.bar, text='Modifier', command=self.edit_selected, padding=(8, 3))
-        self.edit_button.grid(row=0, column=4, padx=(6, 0))
-        self.profile_menu = tk.Menu(self.bar, tearoff=0)
+        self.selector_rows = []
+        self.profile_menu = tk.Menu(self.root, tearoff=0)
         self.profile_menu.add_command(label='Fermer la session', command=self.close_active)
         self.profile_menu.add_separator()
         self.profile_menu.add_command(label='Supprimer le profil', command=self.delete_selected)
-        ttk.Menubutton(self.bar, text='Options', menu=self.profile_menu, padding=(8, 3)).grid(row=0, column=5, padx=(6, 0))
         self.view = ttk.Frame(self.root)
         self.view.pack(fill='both', expand=True)
         self.view.columnconfigure(0, weight=1)
         self.view.rowconfigure(0, weight=1)
-        self.welcome = ttk.Frame(self.view, padding=20)
+        self.welcome = ttk.Frame(self.view, padding=12)
         self.welcome.grid(row=0, column=0, sticky='nsew')
+        ttk.Label(self.welcome, text='Remote Borne Control Interface (RBM)',
+                  font=ui_font(self.root, 13), anchor='center').pack(fill='x', pady=(0, 6))
+        self.welcome_selector = self._create_selector(self.welcome)
+        self.welcome_selector.pack(fill='x')
+        self.welcome_connect = self.welcome_selector.connect_button
         self.welcome_title = ttk.Label(self.welcome, text='Ajoutez une borne avec le bouton + Ajouter.')
-        self.welcome_title.pack(anchor='w')
-        self.welcome_connect = ttk.Button(self.welcome, text='Connecter', command=self.connect_selected, padding=(8, 3))
-        self.welcome_connect.pack(anchor='w', pady=10)
+        self.welcome_title.pack(anchor='w', pady=12)
+
+    def _create_selector(self, parent):
+        row = ttk.Frame(parent, padding=(0, 3))
+        row.columnconfigure(1, weight=1)
+        row.columnconfigure(6, weight=2)
+        ttk.Label(row, text='Borne :').grid(row=0, column=0, padx=(0, 6))
+        row.profile_combo = ttk.Combobox(row, state='readonly', width=40)
+        row.profile_combo.grid(row=0, column=1, sticky='ew')
+        row.profile_combo.bind('<<ComboboxSelected>>', self._selection_changed)
+        row.profile_combo.bind('<Return>', self.connect_selected)
+        row.connect_button = ttk.Button(row, text='Connecter', command=self.connect_selected, padding=(8, 3))
+        row.connect_button.grid(row=0, column=2, padx=(6, 0))
+        ttk.Button(row, text='+ Ajouter', command=self.add_profile, padding=(8, 3)).grid(row=0, column=3, padx=(6, 0))
+        row.edit_button = ttk.Button(row, text='Modifier', command=self.edit_selected, padding=(8, 3))
+        row.edit_button.grid(row=0, column=4, padx=(6, 0))
+        ttk.Menubutton(row, text='Options', menu=self.profile_menu, padding=(8, 3)).grid(row=0, column=5, padx=(6, 0))
+        self.selector_rows.append(row)
+        def removed(event):
+            if event.widget is row and row in self.selector_rows:
+                self.selector_rows.remove(row)
+        row.bind('<Destroy>', removed, add='+')
+        return row
+
+    def _embed_selector(self, header, pane):
+        row = self._create_selector(header)
+        pane.machine_selector = row
+        # Legacy panels may scroll horizontally at high DPI. Keep this compact
+        # selector sized to the viewport rather than their larger minimum width.
+        row.grid_propagate(False)
+        row.grid(row=1, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        row._fit_pending = None
+        def fit():
+            row._fit_pending = None
+            if row.winfo_exists():
+                height = max(child.winfo_reqheight() for child in row.winfo_children()) + 6
+                row.configure(width=max(250, pane.winfo_width() - 40), height=height)
+        def request_fit(_event=None):
+            if row._fit_pending is None:
+                row._fit_pending = pane.after_idle(fit)
+        binding = pane.bind('<Configure>', request_fit, add='+')
+        row.bind('<Map>', request_fit, add='+')
+        row.bind('<<ThemeChanged>>', request_fit, add='+')
+        for child in row.winfo_children():
+            child.bind('<Configure>', request_fit, add='+')
+        def cleanup(event):
+            if event.widget is row:
+                pane.unbind('<Configure>', binding)
+                if row._fit_pending is not None:
+                    pane.after_cancel(row._fit_pending)
+        row.bind('<Destroy>', cleanup, add='+')
+        request_fit()
+        self.refresh_profiles(activate=False)
+
+    @property
+    def bar(self):
+        session = self.active_session()
+        return session['pane'].machine_selector if session else self.welcome_selector
+
+    @property
+    def profile_combo(self):
+        return self.bar.profile_combo
+
+    @property
+    def connect_button(self):
+        return self.bar.connect_button
+
+    @property
+    def edit_button(self):
+        return self.bar.edit_button
 
     def selected(self):
         return next((p for p in self.profiles if p.id == self._selected_profile_id), None)
@@ -219,15 +276,15 @@ class MachinesWorkspace:
         if identifier not in self._profile_ids:
             return
         self._selected_profile_id = identifier
-        self.profile_combo.current(self._profile_ids.index(identifier))
-        self._activate()
+        self.refresh_profiles()
 
     def _selection_changed(self, _event=None):
-        index = self.profile_combo.current()
+        combo = _event.widget if _event is not None else self.profile_combo
+        index = combo.current()
         if 0 <= index < len(self._profile_ids):
             self.select_profile(self._profile_ids[index])
 
-    def refresh_profiles(self):
+    def refresh_profiles(self, activate=True):
         identifiers = [p.id for p in self.profiles]
         if self._selected_profile_id not in identifiers:
             self._selected_profile_id = identifiers[0] if identifiers else None
@@ -242,17 +299,19 @@ class MachinesWorkspace:
             else:
                 host, port, state = profile.host, profile.port, 'Déconnectée'
             labels.append(f'{profile.name} — {host}:{port} · {state}')
-        if tuple(self.profile_combo.cget('values')) != tuple(labels):
-            self.profile_combo.configure(values=labels)
-        if self._selected_profile_id:
-            self.profile_combo.current(identifiers.index(self._selected_profile_id))
-        else:
-            self.profile_combo.set('Ajouter une borne…')
         state = 'normal' if self.selected() else 'disabled'
-        self.connect_button.configure(state=state)
-        self.edit_button.configure(state=state)
+        for row in self.selector_rows:
+            if tuple(row.profile_combo.cget('values')) != tuple(labels):
+                row.profile_combo.configure(values=labels)
+            if self._selected_profile_id:
+                row.profile_combo.current(identifiers.index(self._selected_profile_id))
+            else:
+                row.profile_combo.set('Ajouter une borne')
+            row.connect_button.configure(state=state)
+            row.edit_button.configure(state=state)
         self.profile_menu.entryconfigure('Supprimer le profil', state=state)
-        self._activate()
+        if activate:
+            self._activate()
 
     def _save(self, profiles):
         if self._profile_error:
@@ -345,11 +404,14 @@ class MachinesWorkspace:
                 session['app'].force_reconnect()
             return
         # All existing controls are built unchanged inside this session owner.
+        self._selected_profile_id = profile.id
+        self.refresh_profiles()
         tab = ttk.Frame(self.view)
         tab.grid(row=0, column=0, sticky='nsew')
         pane = SessionPane(tab, self.root, profile.name, self._activate)
         pane.pack(fill='both', expand=True)
         pane.edit_profile = lambda: self._edit(profile)
+        pane.build_machine_selector = lambda header: self._embed_selector(header, pane)
         try:
             app = self.app_factory(session_config(self.config, profile), root=pane)
         except Exception:
