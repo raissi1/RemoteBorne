@@ -3,6 +3,7 @@
 
 Run with DISPLAY set (Xvfb is sufficient). No charger is contacted.
 """
+import argparse
 import configparser
 from pathlib import Path
 import sys
@@ -17,13 +18,14 @@ from src.machines_ui import MachinesWorkspace
 from src.RemoteBorneManager import RemoteBorneApp
 
 
-def run():
+def run(scale=1.3333):
     cfg = configparser.ConfigParser(interpolation=None)
     cfg.read(ROOT / 'config/config.example.ini')
     cfg['SSH']['host'] = ''
     errors = []
     with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.SSHManager.start'), patch('src.machines_ui.messagebox.showerror', side_effect=lambda *a, **k: errors.append(a)):
         workspace = MachinesWorkspace(cfg, Path(directory) / 'machines.ini', RemoteBorneApp)
+        workspace.root.tk.call('tk', 'scaling', scale)
         workspace.root.report_callback_exception = lambda *args: errors.append(args)
         def settle(ms=100):
             workspace.root.after(ms, workspace.root.quit)
@@ -66,7 +68,7 @@ def run():
         workspace.open_profile(second)
         assert len(workspace.sessions) == 2
         for profile in (first, second):
-            workspace.notebook.select(workspace.sessions[profile.id]['tab'])
+            workspace.select_profile(profile.id)
             settle()
             assert str(workspace.root.cget('menu')) == str(workspace.sessions[profile.id]['pane'].menu)
             workspace._find(None)
@@ -75,12 +77,24 @@ def run():
         settle()
         a._apply_theme('flatly')
         settle()
-        before = workspace.active_session()['pane'].winfo_width()
-        workspace.toggle_sidebar(); settle()
-        assert not workspace.sidebar.winfo_ismapped()
-        assert workspace.active_session()['pane'].winfo_width() > before
-        workspace.toggle_sidebar(); settle()
-        assert workspace.sidebar.winfo_ismapped()
+        # Full-width legacy panels under a single-row selector, with no tabs.
+        assert not any(child.winfo_class() in ('TNotebook', 'Treeview') for child in workspace.view.winfo_children())
+        assert workspace.bar.winfo_height() <= workspace.connect_button.winfo_height() + 8
+        assert workspace.active_session()['pane'].winfo_width() >= workspace.root.winfo_width() - 24
+        # Drive the actual combo event: selecting an unopened profile must hide
+        # the previous target's controls, while preserving both SSH connections.
+        third = MachineProfile.new(name='Borne essais', host='192.168.1.68')
+        assert workspace._save([first, second, third])
+        workspace.profile_combo.current(2)
+        workspace.profile_combo.event_generate('<<ComboboxSelected>>'); settle()
+        assert workspace.selected().id == third.id
+        assert workspace.active_session() is None
+        assert not a.root.winfo_ismapped() and not b.root.winfo_ismapped()
+        assert a.ssh.connected and b.ssh.connected
+        workspace.profile_combo.current(1)
+        workspace.profile_combo.event_generate('<<ComboboxSelected>>'); settle()
+        assert workspace.active_session()['app'] is b
+        assert b.root.winfo_ismapped() and not a.root.winfo_ismapped()
         # Existing secondary tools still open with this per-session owner.
         b.open_energy_manager(); settle()
         assert b._energy_win and b._energy_win.win.winfo_exists()
@@ -121,7 +135,8 @@ def run():
         edited = next(p for p in workspace.store.load() if p.id == first.id)
         assert edited.host == '192.168.1.99' and edited.password == 'one%'
         assert b.ssh.host == second.host
-        # Open form, hide/reveal sidebar, keep original P/Q/CosPhi/Idle controls.
+        # Keep original P/Q/CosPhi/Idle controls and full width when resizing.
+        workspace.select_profile(second.id); settle()
         workspace.add_profile(); settle()
         for child in workspace.root.winfo_children():
             if isinstance(child, tk.Toplevel):
@@ -131,12 +146,20 @@ def run():
             settle()
             assert b.btn_send_power.winfo_exists() and b.btn_send_cosphi.winfo_exists()
             assert b.btn_idle.winfo_exists()
+            assert b.root.winfo_width() >= workspace.root.winfo_width() - 24
+            assert workspace.bar.winfo_height() <= workspace.connect_button.winfo_height() + 8
+            for control in (workspace.profile_combo, workspace.connect_button, workspace.edit_button):
+                assert control.winfo_rootx() >= workspace.root.winfo_rootx()
+                assert control.winfo_rootx() + control.winfo_width() <= workspace.root.winfo_rootx() + workspace.root.winfo_width()
         workspace.close()
         workspace.root.after(250, workspace.root.quit)
         workspace.root.mainloop()
         assert not errors, errors
-        print('Two sessions, independent Idle dispatch, menu/Find routing, dialogs, close guards, sidebar and resize: OK')
+        print('Two sessions, independent Idle dispatch, menu/Find routing, dialogs, close guards, compact selector and resize: OK')
 
 
 if __name__ == '__main__':
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--scale', type=float, default=1.3333)
+    args = parser.parse_args()
+    run(args.scale)

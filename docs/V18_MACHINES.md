@@ -1,21 +1,24 @@
 # V18 — Mes bornes et Idle
 
 Cette branche conserve les panneaux, les thèmes et les fonctions de la V17.1.
-Elle ajoute le panneau **Mes bornes**, des onglets de session et le bouton
+Elle ajoute une **liste déroulante de bornes sur une seule ligne en haut** et le bouton
 **Mode Idle** à côté de **Send**, dans la zone **P / Q Setpoint** existante.
 
 ## Utilisation
 
-- **Ajouter** : nom, adresse IP ou nom réseau, port, utilisateur et mot de passe.
-- **Double-clic / Entrée / Connecter** : ouvre la borne dans son propre onglet.
-  Un onglet existant est sélectionné ; une connexion en cours n'est pas doublée.
-- **Masquer Mes bornes** ou **F8** : libère la largeur du panneau sans couper les
-  connexions. Les onglets restent accessibles.
-- **Fermer la session** ferme uniquement l'onglet actif. Les autres restent ouverts.
-- **Modifier** ou **Network** : ferme d'abord l'onglet de cette borne, puis modifie
-  son profil. Changer l'IP conserve les identifiants. Les autres bornes restent
-  connectées. Une commande, un transfert ou une séquence doit être terminé avant
-  de fermer son onglet.
+- **+ Ajouter** : nom, adresse IP ou nom réseau, port, utilisateur et mot de passe.
+- **Liste Borne** : sélectionne la machine à afficher. Une session déjà ouverte
+  reste connectée ; le changement d'affichage n'envoie aucune commande SSH.
+- **Connecter / Entrée** : ouvre la borne sélectionnée, sans doubler une connexion
+  déjà en cours. Les bornes précédentes restent connectées en arrière-plan.
+- **Modifier** ou **Network** : ferme d'abord la session concernée via **Options → Fermer
+  la session**, puis modifie son profil. Changer l'IP conserve les identifiants.
+- **Options** : fermer la session sélectionnée ou supprimer un profil fermé.
+  Une commande, un transfert ou une séquence doit être terminé avant fermeture.
+
+Il n'y a ni panneau latéral, ni rangée d'onglets, ni bandeau de cible supplémentaire.
+Les panneaux RBM existants conservent toute la largeur. Sélectionner une borne
+fermée affiche son invitation à se connecter, jamais les commandes d'une autre borne.
 
 La connexion de `config/config.ini` est importée au premier lancement, si elle
 existe et si `config/machines.ini` n'existe pas. Rien ne se connecte automatiquement
@@ -32,9 +35,9 @@ personnel dans la nouvelle version portable permet de conserver ses bornes.
 
 ## Isolation des sessions
 
-Chaque onglet possède son instance RBM, sa configuration en mémoire, son SSHManager,
+Chaque session possède son instance RBM, sa configuration en mémoire, son SSHManager,
 sa file SSH, ses journaux, son enregistreur de diagnostic et ses fenêtres.
-Le nom et l'adresse de la cible sont visibles dans l'onglet actif et les fenêtres
+Le nom et l'adresse de la cible sont visibles dans le sélecteur, la barre de titre et les fenêtres
 secondaires. Les thèmes restent communs à l'application, comme dans la V17.1.
 Une déconnexion de borne ne ferme pas les fenêtres de l'autre session.
 Les délais SSH corrigés en V17.1 restent conservés.
@@ -62,7 +65,7 @@ python -B scripts/check_machines_ui.py
 
 Le deuxième contrôle nécessite un affichage. Il ouvre deux instances réelles de
 l'interface avec des backends SSH simulés, vérifie le dispatch Idle dans deux files
-réelles, les menus et Find, la fermeture isolée, le masquage du panneau, le
+réelles, les menus et Find, la fermeture isolée, le sélecteur compact, le
 redimensionnement et les fenêtres Energy, Migration et Test Sequence.
 Les tests de profils couvrent les mots de passe avec `%`, les IP modifiées, les
 fichiers endommagés, l'échec d'écriture et les écritures concurrentes.
@@ -72,4 +75,4 @@ Captures réelles de l'interface sous Linux, données d'exemple (rendu Windows d
 
 ![Mes bornes](previews/v18-machines-light.png)
 
-![Panneau masqué](previews/v18-machines-hidden.png)
+![Thème sombre](previews/v18-machines-dark.png)
