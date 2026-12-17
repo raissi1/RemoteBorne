@@ -18,7 +18,8 @@ Elle ajoute une **liste déroulante de bornes sur une seule ligne sous les logos
   **Exit** ferme l'application, comme avant.
 
 Il n'y a ni panneau latéral, ni rangée d'onglets, ni bandeau de cible supplémentaire.
-Le sélecteur est intégré juste sous les logos et le nom de l’application.
+Le petit cadre « Mes bornes » est intégré juste sous les logos et le nom
+de l’application : choix et connexion à gauche, gestion des profils à droite.
 Les panneaux RBM existants conservent toute la largeur. Les logs disposent
 d’une zone réservée en bas, entièrement visible au redimensionnement.
 Sur petit écran, seul le haut de l’interface défile ; les logs restent accessibles. L'interface complète et

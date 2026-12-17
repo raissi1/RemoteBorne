@@ -192,21 +192,26 @@ class MachinesWorkspace:
         self.view.columnconfigure(0, weight=1)
         self.view.rowconfigure(0, weight=1)
     def _create_selector(self, parent):
-        row = ttk.Frame(parent, padding=(0, 3))
-        row.columnconfigure(1, weight=1)
-        row.columnconfigure(6, weight=2)
-        ttk.Label(row, text='Borne :').grid(row=0, column=0, padx=(0, 6))
-        row.profile_combo = ttk.Combobox(row, state='readonly', width=40)
+        row = ttk.Frame(parent, padding=(8, 3), borderwidth=1, relief='solid')
+        row.columnconfigure(0, weight=1)
+        selection = ttk.Frame(row)
+        selection.grid(row=0, column=0, sticky='w')
+        selection.columnconfigure(1, weight=1)
+        ttk.Label(selection, text='Mes bornes').grid(row=0, column=0, padx=(0, 10))
+        row.profile_combo = ttk.Combobox(selection, state='readonly', width=40)
         row.profile_combo.grid(row=0, column=1, sticky='ew')
         row.profile_combo.bind('<<ComboboxSelected>>', self._selection_changed)
         row.profile_combo.bind('<Return>', self.connect_selected)
-        row.connect_button = ttk.Button(row, text='Connecter', command=self.connect_selected, padding=(8, 3))
+        row.connect_button = ttk.Button(selection, text='Connecter', command=self.connect_selected, padding=(8, 3))
         row.connect_button.grid(row=0, column=2, padx=(6, 0))
-        ttk.Button(row, text='+ Ajouter', command=self.add_profile, padding=(8, 3)).grid(row=0, column=3, padx=(6, 0))
-        row.edit_button = ttk.Button(row, text='Modifier', command=self.edit_selected, padding=(8, 3))
-        row.edit_button.grid(row=0, column=4, padx=(6, 0))
-        row.delete_button = ttk.Button(row, text='Supprimer', command=self.delete_selected, padding=(8, 3))
-        row.delete_button.grid(row=0, column=5, padx=(6, 0))
+        ttk.Separator(row, orient='vertical').grid(row=0, column=1, sticky='ns', padx=10)
+        actions = ttk.Frame(row)
+        actions.grid(row=0, column=2, sticky='e')
+        ttk.Button(actions, text='+ Ajouter', command=self.add_profile, padding=(8, 3)).pack(side='left')
+        row.edit_button = ttk.Button(actions, text='Modifier', command=self.edit_selected, padding=(8, 3))
+        row.edit_button.pack(side='left', padx=(6, 0))
+        row.delete_button = ttk.Button(actions, text='Supprimer', command=self.delete_selected, padding=(8, 3))
+        row.delete_button.pack(side='left', padx=(6, 0))
         self.selector_rows.append(row)
         def removed(event):
             if event.widget is row and row in self.selector_rows:
@@ -225,7 +230,7 @@ class MachinesWorkspace:
         def fit():
             row._fit_pending = None
             if row.winfo_exists():
-                height = max(child.winfo_reqheight() for child in row.winfo_children()) + 6
+                height = max(child.winfo_reqheight() for child in row.winfo_children()) + 8
                 row.configure(width=max(250, pane.winfo_width() - 40), height=height)
         def request_fit(_event=None):
             if row._fit_pending is None:
@@ -233,8 +238,11 @@ class MachinesWorkspace:
         binding = pane.bind('<Configure>', request_fit, add='+')
         row.bind('<Map>', request_fit, add='+')
         row.bind('<<ThemeChanged>>', request_fit, add='+')
-        for child in row.winfo_children():
+        descendants = list(row.winfo_children())
+        while descendants:
+            child = descendants.pop()
             child.bind('<Configure>', request_fit, add='+')
+            descendants.extend(child.winfo_children())
         def cleanup(event):
             if event.widget is row:
                 pane.unbind('<Configure>', binding)
