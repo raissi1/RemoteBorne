@@ -1291,9 +1291,13 @@ class RemoteBorneApp:
             command=self.send_power_command,
         )
         self.btn_send_power.grid(
-            row=1, column=0, columnspan=4, pady=(4, 0), sticky="ew"
+            row=1, column=0, columnspan=3, pady=(4, 0), sticky="ew"
         )
         self.btn_send_power.configure(padding=(8, 3))
+        self.btn_idle = ttk.Button(
+            pq_frame, text="Mode Idle", command=self.send_idle_command, padding=(8, 3)
+        )
+        self.btn_idle.grid(row=1, column=3, sticky="ew", padx=(4, 0), pady=(4, 0))
 
         # CosPhi
         cosphi_frame = ttk.Labelframe(
@@ -1347,9 +1351,6 @@ class RemoteBorneApp:
             row=2, column=0, columnspan=4, pady=(4, 0), sticky="ew"
         )
         self.btn_send_cosphi.configure(padding=(8, 3))
-
-        self.btn_idle = ttk.Button(em_frame, text="Mode Idle", command=self.send_idle_command, padding=(8, 3))
-        self.btn_idle.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         # Services
         srv_frame = ttk.Labelframe(

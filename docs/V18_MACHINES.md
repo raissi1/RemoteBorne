@@ -2,7 +2,7 @@
 
 Cette branche conserve les panneaux, les thèmes et les fonctions de la V17.1.
 Elle ajoute le panneau **Mes bornes**, des onglets de session et le bouton
-**Mode Idle** dans le panneau Energy Manager existant.
+**Mode Idle** à côté de **Send**, dans la zone **P / Q Setpoint** existante.
 
 ## Utilisation
 
