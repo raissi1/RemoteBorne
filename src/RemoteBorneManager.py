@@ -97,7 +97,7 @@ except ImportError:
         from src import test_sequence
         from src import gridcodes_migration_ui
 
-APP_VERSION = "17.1.0"
+APP_VERSION = "18.0.0"
 
 # Operational limits used by the main P/Q and CosPhi panels.  The target still
 # validates commands; Pn is an operator-side guard that can be read from the
@@ -305,7 +305,9 @@ def load_config() -> configparser.ConfigParser:
 # Application principale
 # ----------------------------------------------------------------------
 class RemoteBorneApp:
-    def __init__(self, config: configparser.ConfigParser):
+    def __init__(self, config: configparser.ConfigParser, root=None):
+        if root is not None:
+            root.session_app = self
         # ---------- CONFIG ----------
         self.config = config
         migration_warning = consolidate_export_folders(BASE_DIR)
@@ -345,29 +347,34 @@ class RemoteBorneApp:
 
         # ---------- ROOT / STYLE ----------
         # Fenêtre ttkbootstrap, thème "flatly" comme V7
-        self.root = ttk.Window(themename=self.current_theme)
-        self.root.title("Remote Borne Control Interface")
-        self._set_app_icon()
+        if root is None:
+            self.root = ttk.Window(themename=self.current_theme)
+            self.root.title("Remote Borne Control Interface")
+            self._set_app_icon()
 
-        try:
-            sw = self.root.winfo_screenwidth()
-            sh = self.root.winfo_screenheight()
-            # Keep the full operating panel visible on 1080p laptops while
-            # retaining a small desktop margin instead of forcing maximized.
-            w = int(sw * 0.95)
-            h = int(sh * 0.96)
-            x = max(0, (sw - w) // 2)
-            y = max(0, (sh - h) // 2)
-            self.root.geometry(f"{w}x{h}+{x}+{y}")
-        except Exception:
             try:
-                self.root.state("zoomed")
+                sw = self.root.winfo_screenwidth()
+                sh = self.root.winfo_screenheight()
+                # Keep the full operating panel visible on 1080p laptops while
+                # retaining a small desktop margin instead of forcing maximized.
+                w = int(sw * 0.95)
+                h = int(sh * 0.96)
+                x = max(0, (sw - w) // 2)
+                y = max(0, (sh - h) // 2)
+                self.root.geometry(f"{w}x{h}+{x}+{y}")
             except Exception:
-                self.root.geometry("1200x800")
+                try:
+                    self.root.state("zoomed")
+                except Exception:
+                    self.root.geometry("1200x800")
 
-        self.root.minsize(1000, 700)
-        self.root.update_idletasks()
-        center_window(None, self.root, self.root.winfo_width(), self.root.winfo_height())
+            self.root.minsize(1000, 700)
+            self.root.update_idletasks()
+            center_window(None, self.root, self.root.winfo_width(), self.root.winfo_height())
+
+        else:
+            self.root = root
+            self.current_theme = self.root.style.theme_use()
 
         # style ttkbootstrap
         self.style = self.root.style
@@ -400,6 +407,8 @@ class RemoteBorneApp:
 
         self.btn_send_power = None
         self.btn_send_cosphi = None
+        self.btn_idle = None
+        self._idle_pending = False
         self.btn_restart_services = None
         self.btn_reboot = None
         self.btn_copy_panel = None
@@ -961,7 +970,8 @@ class RemoteBorneApp:
         self.find_entry.grid(row=0, column=1, sticky="ew", padx=2)
         self.find_entry.bind("<Return>", lambda _event: self._apply_file_filter_from_entry())
         self._file_find_var.trace_add("write", self._on_file_find_changed)
-        self.root.bind("<Control-f>", self._focus_file_find, add="+")
+        if not hasattr(self.root, "identity"):
+            self.root.bind("<Control-f>", self._focus_file_find, add="+")
         self.btn_find = ttk.Button(
             find_row,
             text="Find",
@@ -1337,6 +1347,9 @@ class RemoteBorneApp:
             row=2, column=0, columnspan=4, pady=(4, 0), sticky="ew"
         )
         self.btn_send_cosphi.configure(padding=(8, 3))
+
+        self.btn_idle = ttk.Button(em_frame, text="Mode Idle", command=self.send_idle_command, padding=(8, 3))
+        self.btn_idle.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         # Services
         srv_frame = ttk.Labelframe(
@@ -2272,6 +2285,11 @@ class RemoteBorneApp:
         """
 
         def _handle(ev_type, ev_data):
+            if self._closing:
+                return
+            notify = getattr(self.root, "connection_event", None)
+            if callable(notify):
+                notify(ev_type)
             if ev_type == "connected":
                 self._manual_disconnect_mode = False
                 self.connected = True
@@ -2376,6 +2394,7 @@ class RemoteBorneApp:
             self.btn_read_last_active_power,
             self.btn_send_power,
             self.btn_send_cosphi,
+            getattr(self, "btn_idle", None),
             self.btn_restart_services,
             self.btn_reboot,
             self.btn_monitor,
@@ -2401,6 +2420,9 @@ class RemoteBorneApp:
             if b:
                 enabled = self.connected and not sequence_locked
                 b.configure(state="normal" if enabled else "disabled")
+
+        if getattr(self, "_idle_pending", False) and getattr(self, "btn_idle", None):
+            self.btn_idle.configure(state="disabled")
 
         # ----- Menus -----
         try:
@@ -5091,6 +5113,42 @@ class RemoteBorneApp:
     # ==================================================================
     # ENERGY MANAGER – CosPhi (ULTIMATE)
     # ==================================================================
+    def send_idle_command(self):
+        """Explicit one-shot Idle request to this session's charger."""
+        if self._sequence_operation_blocked("Sending Idle mode"):
+            return
+        if not self.connected:
+            self._popup_warning("Idle", "Please connect first.")
+            return
+        if getattr(self, "_idle_pending", False):
+            return
+        self._safe_mark_user_command()
+        self._idle_pending = True
+        if self.btn_idle:
+            self.btn_idle.configure(state="disabled")
+        self.log(f"[IDLE] Requesting Idle on {self.host}:{self.port}...")
+        def received(result):
+            self._idle_pending = False
+            if result.get("success"):
+                self.log("[IDLE] Command completed successfully (no automatic retry).")
+            else:
+                self.log("[IDLE ERROR] " + (result.get("err") or result.get("out") or "Unknown error"))
+            if not self._closing:
+                self._update_controls_state()
+        try:
+            queued = self.ssh_queue.execute(
+                ENERGY_TOOL_RESOLVE + 'LD_LIBRARY_PATH=/usr/local/lib "$EM_TOOL" -S -a -s ocpp -m Idle',
+                callback=received, timeout=self.ssh_timeout, auto_retry=False,
+                label="Idle mode", silent=False, dedupe_key="idle_mode")
+        except Exception:
+            self._idle_pending = False
+            self._update_controls_state()
+            raise
+        if not queued:
+            self._idle_pending = False
+            self._update_controls_state()
+            self.log("[IDLE] Request not queued; no command sent.")
+
     def send_cosphi_command(self):
         if self._sequence_operation_blocked("Sending a CosPhi setpoint"):
             return
@@ -6616,6 +6674,8 @@ class RemoteBorneApp:
 
     
     def open_network_config(self):
+        if callable(getattr(self.root, "edit_profile", None)):
+            return self.root.edit_profile()
         """
         Ouvre la fenêtre Network config (network_config.py) en éditant CONFIG_PATH,
         puis recharge self.config / self.host / self.user / self.port après Save.
@@ -6778,7 +6838,11 @@ class RemoteBorneApp:
     # ==================================================================
     # EXIT
     # ==================================================================
-    def on_exit(self):
+    def on_exit(self, close_session=True):
+        if close_session and callable(getattr(self.root, "on_close", None)):
+            return self.root.on_close()
+        if self._closing:
+            return
         self._closing = True
         recorder = getattr(self, "diagnostic_recorder", None)
         if recorder and recorder.session:
@@ -6798,7 +6862,8 @@ class RemoteBorneApp:
         except Exception:
             pass
         self._stop_local_simulator_server()
-        self.root.after(150, self.root.destroy)
+        if close_session:
+            self.root.after(150, self.root.destroy)
 
     # --------------------------------------------------------------
     # Helpers pour popups MODALES et toujours au premier plan
@@ -6846,13 +6911,17 @@ def start_app():
         except (AttributeError, OSError) as exc:
             print(f"[ICON] Unable to set Windows application identity: {exc}")
     cfg = load_config()
-    app = RemoteBorneApp(cfg)
+    try:
+        from .machines_ui import MachinesWorkspace
+    except ImportError:
+        from machines_ui import MachinesWorkspace
+    app = MachinesWorkspace(cfg, os.path.join(CONFIG_DIR, "machines.ini"), RemoteBorneApp)
     try:
         app.root.mainloop()
     except KeyboardInterrupt:
         print("[INFO] KeyboardInterrupt received, closing application...")
         try:
-            app.on_exit()
+            app.close()
         except Exception:
             try:
                 app.root.destroy()

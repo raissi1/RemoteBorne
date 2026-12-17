@@ -55,3 +55,8 @@ tools/simulator/*.tmp
 
 # Per-user simulator state and SSH host key
 tools/simulator/runtime/
+
+# Personal portable machine profiles (never distribute credentials)
+config/machines.ini
+config/machines.ini.*
+.venv-build/

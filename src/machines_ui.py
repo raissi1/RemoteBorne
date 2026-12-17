@@ -1,0 +1,455 @@
+"""V18 profile sidebar and independent legacy RBM workspaces."""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+import tkinter as tk
+import threading
+import queue
+import uuid
+from tkinter import messagebox
+import ttkbootstrap as ttk
+
+try:
+    from .machine_profiles import MachineProfile, ProfileStore, session_config
+    from .utils_ui import apply_window_icon, center_window
+except ImportError:
+    from machine_profiles import MachineProfile, ProfileStore, session_config
+    from utils_ui import apply_window_icon, center_window
+
+
+class SessionPane(ttk.Frame):
+    """Widget owner per session, sharing only the Tk interpreter and theme.
+
+    Legacy dialogs remain children of this frame, so closing one session cannot
+    destroy another session's editor, capture or SSH queue.
+    """
+    def __init__(self, master, shell, identity, changed):
+        super().__init__(master)
+        self._rbm_surface_themed = True
+        self.shell = shell
+        self.identity = identity
+        self.changed = changed
+        self.style = shell.style
+        self.menu = None
+        self.connection_pending = True
+        self._timers = set()
+        self._destroying = False
+        self._dispatch = queue.Queue()
+        self._dispatch_handles = {}
+        self._pump = self.shell.after(20, self._drain_dispatch)
+
+    def connection_event(self, event_type):
+        if event_type in ('connected', 'reconnected', 'disconnected'):
+            self.connection_pending = False
+        elif event_type == 'reconnecting':
+            self.connection_pending = True
+
+    def title(self, text=None):
+        return self.identity
+
+    def geometry(self, _value=None):
+        return f'{self.winfo_width()}x{self.winfo_height()}+0+0'
+
+    def minsize(self, *_):
+        return (1, 1)
+
+    def protocol(self, *_):
+        pass
+
+    def attributes(self, *args):
+        return self.shell.attributes(*args)
+
+    def iconbitmap(self, *args, **kwargs):
+        return self.shell.iconbitmap(*args, **kwargs)
+
+    def configure(self, cnf=None, **kwargs):
+        if 'menu' in kwargs:
+            self.menu = kwargs.pop('menu')
+            self.changed()
+        return super().configure(cnf, **kwargs)
+
+    config = configure
+
+    def winfo_exists(self):
+        if threading.current_thread() is not threading.main_thread():
+            return not self._destroying
+        return super().winfo_exists()
+
+    def _drain_dispatch(self):
+        if self._destroying:
+            return
+        # All Tk timer creation happens on its owning UI thread, including
+        # builds of Tcl without cross-thread timer support.
+        for _ in range(100):
+            try:
+                token, ms, func, args = self._dispatch.get_nowait()
+            except queue.Empty:
+                break
+            if token not in self._dispatch_handles:
+                continue
+            def invoke(token=token, func=func, args=args):
+                self._dispatch_handles.pop(token, None)
+                if not self._destroying:
+                    func(*args)
+            self._dispatch_handles[token] = self.after(ms, invoke)
+        self._pump = self.shell.after(20, self._drain_dispatch)
+
+    def after(self, ms, func=None, *args):
+        if self._destroying:
+            return None
+        if threading.current_thread() is not threading.main_thread():
+            if func is None:
+                raise RuntimeError('Blocking Tk waits are only supported on the UI thread.')
+            token = 'dispatch-' + uuid.uuid4().hex
+            self._dispatch_handles[token] = None
+            self._dispatch.put((token, ms, func, args))
+            return token
+        if func is None:
+            return super().after(ms)
+        timer = None
+        def invoke():
+            self._timers.discard(timer)
+            if not self._destroying:
+                func(*args)
+        timer = super().after(ms, invoke)
+        self._timers.add(timer)
+        return timer
+
+    def after_cancel(self, timer):
+        if timer is None:
+            return
+        if str(timer).startswith('dispatch-'):
+            timer = self._dispatch_handles.pop(timer, None)
+            if timer is None:
+                return
+        self._timers.discard(timer)
+        return super().after_cancel(timer)
+
+    def destroy(self):
+        if self._destroying:
+            return
+        self._destroying = True
+        self.shell.after_cancel(self._pump)
+        self._dispatch_handles.clear()
+        for timer in tuple(self._timers):
+            try:
+                self.after_cancel(timer)
+            except tk.TclError:
+                pass
+        self._timers.clear()
+        super().destroy()
+
+
+class MachinesWorkspace:
+    def __init__(self, config, profile_path, app_factory):
+        self.config = config
+        self.app_factory = app_factory
+        self.store = ProfileStore(profile_path)
+        self.root = ttk.Window(themename='flatly')
+        self.root.title('Remote Borne Control Interface — V18')
+        apply_window_icon(self.root)
+        self.root.minsize(1000, 650)
+        center_window(None, self.root, int(self.root.winfo_screenwidth() * .95), int(self.root.winfo_screenheight() * .96))
+        self.sessions = {}
+        self.profiles = []
+        self.sidebar_visible = True
+        self._closing = False
+        self._profile_error = None
+        self._timer = None
+        self._build()
+        try:
+            self.profiles = self.store.load()
+            # Import the old connection only once, without touching config.ini.
+            if not self.store.path.exists():
+                ssh = config['SSH']
+                if ssh.get('host', '').strip():
+                    profile = MachineProfile.new(name='Borne actuelle', host=ssh['host'].strip(),
+                        username=ssh.get('username', 'root'), password=ssh.get('password', ''),
+                        port=ssh.getint('port', 22))
+                    self.store.save([profile])
+                    self.profiles = [profile]
+        except (OSError, ValueError) as exc:
+            self._profile_error = str(exc)
+            self.root.after_idle(lambda: messagebox.showerror('Mes bornes', self._profile_error, parent=self.root))
+        self.refresh_profiles()
+        self.root.protocol('WM_DELETE_WINDOW', self.close)
+        self.root.bind('<Control-f>', self._find, add='+')
+        self.root.bind('<F8>', lambda _event: self.toggle_sidebar())
+        self.root.bind_all('<Map>', self._identify_window, add='+')
+        self._poll()
+
+    def _build(self):
+        bar = ttk.Frame(self.root, padding=(6, 3))
+        bar.pack(fill='x')
+        self.toggle_button = ttk.Button(bar, text='◀ Masquer Mes bornes', command=self.toggle_sidebar, padding=(8, 3))
+        self.toggle_button.pack(side='left')
+        ttk.Label(bar, text='F8 : afficher / masquer').pack(side='left', padx=8)
+        self.close_button = ttk.Button(bar, text='Fermer la session', command=self.close_active, padding=(8, 3))
+        self.close_button.pack(side='right')
+        self.body = ttk.Frame(self.root)
+        self.body.pack(fill='both', expand=True)
+        self.body.columnconfigure(1, weight=1)
+        self.body.rowconfigure(0, weight=1)
+        self.sidebar = ttk.Frame(self.body, padding=6, width=235)
+        self.sidebar.grid(row=0, column=0, sticky='nsew')
+        self.sidebar.grid_propagate(False)
+        ttk.Label(self.sidebar, text='Mes bornes').pack(anchor='w', pady=(0, 6))
+        actions = ttk.Frame(self.sidebar)
+        actions.pack(fill='x')
+        ttk.Button(actions, text='+ Ajouter', command=self.add_profile, padding=(7, 3)).pack(side='left')
+        ttk.Button(actions, text='Modifier', command=self.edit_selected, padding=(7, 3)).pack(side='left', padx=4)
+        self.root.style.configure('Machines.Treeview', rowheight=48)
+        self.tree = ttk.Treeview(self.sidebar, show='tree', selectmode='browse', height=8, style='Machines.Treeview')
+        self.tree.column('#0', width=200, stretch=True)
+        self.tree.pack(fill='both', expand=True, pady=6)
+        self.tree.bind('<Double-1>', self.connect_selected)
+        self.tree.bind('<Return>', self.connect_selected)
+        buttons = ttk.Frame(self.sidebar)
+        buttons.pack(fill='x')
+        ttk.Button(buttons, text='Connecter', command=self.connect_selected, padding=(7, 3)).pack(side='left')
+        ttk.Button(buttons, text='Supprimer', command=self.delete_selected, padding=(7, 3)).pack(side='right')
+        ttk.Label(self.sidebar, text='Double-clic : ouvrir la borne', wraplength=215).pack(anchor='w', pady=8)
+        self.notebook = ttk.Notebook(self.body)
+        self.notebook.grid(row=0, column=1, sticky='nsew')
+        self.notebook.bind('<<NotebookTabChanged>>', self._activate)
+        self.welcome = ttk.Frame(self.notebook, padding=20)
+        ttk.Label(self.welcome, text='Sélectionnez une borne à gauche ou ajoutez un profil.').pack(anchor='w')
+        ttk.Button(self.welcome, text='+ Ajouter une borne', command=self.add_profile).pack(anchor='w', pady=10)
+        self.notebook.add(self.welcome, text='Bienvenue')
+
+    def toggle_sidebar(self):
+        self.sidebar_visible = not self.sidebar_visible
+        if self.sidebar_visible:
+            self.sidebar.grid()
+        else:
+            self.sidebar.grid_remove()
+        self.toggle_button.configure(text='◀ Masquer Mes bornes' if self.sidebar_visible else '▶ Mes bornes')
+
+    def selected(self):
+        selection = self.tree.selection()
+        return next((p for p in self.profiles if selection and p.id == selection[0]), None)
+
+    def refresh_profiles(self):
+        old = self.tree.selection()
+        for profile in self.profiles:
+            session = self.sessions.get(profile.id)
+            state = 'Connectée' if session and session['app'].connected else 'Déconnectée'
+            text = f'{profile.name}\n{profile.host} · {state}'
+            if self.tree.exists(profile.id):
+                self.tree.item(profile.id, text=text)
+            else:
+                self.tree.insert('', 'end', iid=profile.id, text=text)
+        for item in self.tree.get_children():
+            if not any(p.id == item for p in self.profiles):
+                self.tree.delete(item)
+        if old and self.tree.exists(old[0]):
+            self.tree.selection_set(old)
+
+    def _save(self, profiles):
+        if self._profile_error:
+            messagebox.showerror('Mes bornes', self._profile_error, parent=self.root)
+            return False
+        try:
+            self.store.save(profiles)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Enregistrement impossible', str(exc), parent=self.root)
+            return False
+        self.profiles = list(profiles)
+        self.refresh_profiles()
+        return True
+
+    def add_profile(self):
+        self._edit(None)
+
+    def edit_selected(self):
+        profile = self.selected()
+        if profile:
+            self._edit(profile)
+
+    def _edit(self, profile):
+        if profile and profile.id in self.sessions:
+            messagebox.showinfo('Mes bornes', 'Fermez cet onglet avant de modifier sa cible. Les autres bornes restent connectées.', parent=self.root)
+            return
+        win = tk.Toplevel(self.root)
+        win.title('Modifier une borne' if profile else 'Ajouter une borne')
+        apply_window_icon(win)
+        win.transient(self.root)
+        frame = ttk.Frame(win, padding=12)
+        frame.pack(fill='both', expand=True)
+        frame.columnconfigure(1, weight=1)
+        values = {}
+        initial = dict(name='', host='', port='22', username='root', password='') if not profile else dict(name=profile.name, host=profile.host, port=str(profile.port), username=profile.username, password=profile.password)
+        labels = dict(name='Nom', host='Adresse IP / nom', port='Port', username='Utilisateur', password='Mot de passe')
+        for row, key in enumerate(initial):
+            ttk.Label(frame, text=labels[key]).grid(row=row, column=0, sticky='w', padx=(0, 10), pady=4)
+            values[key] = tk.StringVar(master=win, value=initial[key])
+            entry = ttk.Entry(frame, textvariable=values[key], width=34, show='•' if key == 'password' else '')
+            entry.grid(row=row, column=1, sticky='ew', pady=4)
+            if key == 'name':
+                entry.focus_set()
+        ttk.Label(frame, text='Changer l’IP conserve les autres paramètres.').grid(row=5, column=0, columnspan=2, sticky='w', pady=8)
+        def save():
+            try:
+                fields = {key: value.get() for key, value in values.items()}
+                fields['port'] = int(fields['port'])
+                for key in ('name', 'host', 'username'):
+                    fields[key] = fields[key].strip()
+                changed = replace(profile, **fields).validate() if profile else MachineProfile.new(**fields)
+            except ValueError:
+                messagebox.showerror('Profil invalide', 'Vérifiez le nom, l’adresse, le port (1–65535) et l’utilisateur. Chaque champ doit tenir sur une seule ligne.', parent=win)
+                return
+            updated = [changed if p.id == changed.id else p for p in self.profiles] if profile else self.profiles + [changed]
+            if self._save(updated):
+                self.tree.selection_set(changed.id)
+                win.destroy()
+        actions = ttk.Frame(frame)
+        actions.grid(row=6, column=0, columnspan=2, sticky='e')
+        ttk.Button(actions, text='Annuler', command=win.destroy, padding=(8, 3)).pack(side='left', padx=4)
+        ttk.Button(actions, text='Enregistrer', command=save, padding=(8, 3)).pack(side='left')
+        center_window(self.root, win, 490, 335)
+        win.bind('<Escape>', lambda _event: win.destroy())
+        win.grab_set()
+
+    def delete_selected(self):
+        profile = self.selected()
+        if not profile:
+            return
+        if profile.id in self.sessions:
+            messagebox.showinfo('Mes bornes', 'Fermez cet onglet avant de supprimer son profil.', parent=self.root)
+            return
+        if messagebox.askyesno('Supprimer', f'Supprimer le profil « {profile.name} » ?', parent=self.root):
+            self._save([p for p in self.profiles if p.id != profile.id])
+
+    def connect_selected(self, _event=None):
+        profile = self.selected()
+        if profile:
+            self.open_profile(profile)
+        return 'break'
+
+    def open_profile(self, profile):
+        if profile.id in self.sessions:
+            session = self.sessions[profile.id]
+            self.notebook.select(session['tab'])
+            if (not session['app'].connected and not session['pane'].connection_pending
+                    and not session['app'].ssh._reconnect_in_progress):
+                session['pane'].connection_pending = True
+                session['app'].force_reconnect()
+            return
+        # All existing controls are built unchanged inside this session owner.
+        tab = ttk.Frame(self.notebook)
+        header = ttk.Frame(tab, padding=(8, 4))
+        header.pack(fill='x')
+        target = ttk.Label(header, text=f'{profile.name} | {profile.host}:{profile.port} | {profile.username}')
+        target.pack(side='left')
+        pane = SessionPane(tab, self.root, profile.name, self._activate)
+        pane.pack(fill='both', expand=True)
+        pane.edit_profile = lambda: self._edit(profile)
+        self.notebook.add(tab, text=profile.name)
+        self.notebook.select(tab)
+        try:
+            app = self.app_factory(session_config(self.config, profile), root=pane)
+        except Exception:
+            partial = getattr(pane, 'session_app', None)
+            if partial is not None:
+                for name, method in (('ssh_queue', 'stop'), ('ssh', 'close')):
+                    resource = getattr(partial, name, None)
+                    if resource:
+                        try:
+                            getattr(resource, method)()
+                        except Exception:
+                            pass
+                partial._closing = True
+            pane.destroy()
+            self.notebook.forget(tab)
+            tab.destroy()
+            messagebox.showerror('Ouverture impossible', 'Impossible d’ouvrir cette session. Vérifiez la configuration et les outils SSH.', parent=self.root)
+            return
+        self.sessions[profile.id] = dict(app=app, tab=tab, pane=pane, label=target, profile=profile)
+        # Never route a session's network editor to the shared legacy config.ini.
+        pane.on_close = lambda: self.close_session(profile.id)
+        if str(self.welcome) in self.notebook.tabs():
+            self.notebook.forget(self.welcome)
+        self._activate()
+
+    def active_session(self):
+        selected = self.notebook.select()
+        return next((s for s in self.sessions.values() if str(s['tab']) == selected), None)
+
+    def _activate(self, _event=None):
+        session = self.active_session()
+        if session:
+            self.tree.selection_set(session['profile'].id)
+            self.root.configure(menu=session['pane'].menu or '')
+            self.root.title(f"RBM V18 — {session['profile'].name} — {session['app'].host}:{session['app'].port}")
+        else:
+            self.root.configure(menu='')
+        self.close_button.configure(state='normal' if session else 'disabled')
+
+    def _identify_window(self, event):
+        window = event.widget
+        if not isinstance(window, tk.Toplevel):
+            return
+        owner = window.master
+        while owner is not None and not isinstance(owner, SessionPane):
+            owner = getattr(owner, 'master', None)
+        if owner is not None:
+            session = next((s for s in self.sessions.values() if s['pane'] is owner), None)
+            if session and not getattr(window, '_rbm_target_labelled', False):
+                app = session['app']
+                window.title(f"{window.title()} — {session['profile'].name} [{app.host}:{app.port}]")
+                window._rbm_target_labelled = True
+
+    def _find(self, event):
+        session = self.active_session()
+        if session:
+            return session['app']._focus_file_find(event)
+
+    def _busy(self, app):
+        return (getattr(app, '_sequence_modal_open', False)
+                or getattr(app, '_file_transfer_active', False)
+                or app._scp_lock.locked() or not app._ssh_queue_is_idle())
+
+    def close_session(self, identifier):
+        session = self.sessions.get(identifier)
+        if not session:
+            return True
+        if self._busy(session['app']):
+            messagebox.showinfo('Session occupée', 'Terminez la commande, le transfert ou la séquence avant de fermer cette session.', parent=self.root)
+            return False
+        session['app'].on_exit(close_session=False)
+        self.notebook.forget(session['tab'])
+        session['tab'].destroy()
+        del self.sessions[identifier]
+        if not self.sessions:
+            self.notebook.add(self.welcome, text='Bienvenue')
+        self._activate()
+        return True
+
+    def close_active(self):
+        session = self.active_session()
+        if session:
+            self.close_session(session['profile'].id)
+
+    def _poll(self):
+        if self._closing:
+            return
+        for session in self.sessions.values():
+            app, profile = session['app'], session['profile']
+            state = 'Connectée' if app.connected else 'Déconnectée'
+            simulation = ' — SIMULATION' if app._simulation_mode else ''
+            session['label'].configure(text=f'{profile.name} | {app.host}:{app.port} | {app.user} | {state}{simulation}')
+        self.refresh_profiles()
+        self._timer = self.root.after(500, self._poll)
+
+    def close(self):
+        if any(self._busy(s['app']) for s in self.sessions.values()):
+            messagebox.showinfo('Session occupée', 'Terminez les opérations et les séquences avant de fermer RBM.', parent=self.root)
+            return
+        self._closing = True
+        if self._timer:
+            self.root.after_cancel(self._timer)
+        for session in list(self.sessions.values()):
+            session['app'].on_exit(close_session=False)
+        self.sessions.clear()
+        self.root.after(150, self.root.destroy)

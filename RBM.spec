@@ -1,9 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
+from pathlib import Path
 
 datas = [('BorneCommander.ico', '.'), ('tools/simulator/rbm_local_evse_simulator.py', 'tools/simulator')]
 binaries = []
-hiddenimports = ['runtime_paths', 'diagnostic_capture', 'debug_logs', 'energy_manager', 'gridcodes_migrator', 'gridcodes_migration_ui', 'network_config', 'plink_backend', 'setpoint_validation', 'ssh_manager', 'test_sequence']
+hiddenimports = ['PIL._tkinter_finder', 'machines_ui', 'machine_profiles', 'runtime_paths', 'diagnostic_capture', 'debug_logs', 'energy_manager', 'gridcodes_migrator', 'gridcodes_migration_ui', 'network_config', 'plink_backend', 'setpoint_validation', 'ssh_manager', 'test_sequence']
 tmp_ret = collect_all('ttkbootstrap')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('reportlab')
@@ -13,8 +14,8 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
-    ['src\\RemoteBorneManager.py'],
-    pathex=[],
+    ['src/RemoteBorneManager.py'],
+    pathex=[str(Path(SPECPATH) / 'src')],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

@@ -37,7 +37,7 @@ $distStage = Join-Path $distRoot ".rbm-staging"
 if (Test-Path $distStage) { Remove-Item $distStage -Recurse -Force }
 $distApp = Join-Path $distStage "RBM"
 
-& $python -m PyInstaller --clean --noconfirm --distpath $distStage --name RBM --noconsole --icon=BorneCommander.ico --add-data "BorneCommander.ico;." --add-data "tools\simulator\rbm_local_evse_simulator.py;tools\simulator" --collect-all ttkbootstrap --collect-all reportlab --collect-all paramiko --hidden-import=runtime_paths --hidden-import=diagnostic_capture --hidden-import=debug_logs --hidden-import=energy_manager --hidden-import=gridcodes_migrator --hidden-import=gridcodes_migration_ui --hidden-import=network_config --hidden-import=plink_backend --hidden-import=setpoint_validation --hidden-import=ssh_manager --hidden-import=test_sequence src/RemoteBorneManager.py
+& $python -m PyInstaller --clean --noconfirm --paths=src --distpath $distStage --name RBM --noconsole --icon=BorneCommander.ico --add-data "BorneCommander.ico;." --add-data "tools\simulator\rbm_local_evse_simulator.py;tools\simulator" --collect-all ttkbootstrap --collect-all reportlab --collect-all paramiko --hidden-import=PIL._tkinter_finder --hidden-import=machines_ui --hidden-import=machine_profiles --hidden-import=runtime_paths --hidden-import=diagnostic_capture --hidden-import=debug_logs --hidden-import=energy_manager --hidden-import=gridcodes_migrator --hidden-import=gridcodes_migration_ui --hidden-import=network_config --hidden-import=plink_backend --hidden-import=setpoint_validation --hidden-import=ssh_manager --hidden-import=test_sequence src/RemoteBorneManager.py
 
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller failed. Build stopped; the previous portable version is unchanged."
@@ -50,6 +50,7 @@ Write-Host "Copying runtime folders..." -ForegroundColor Cyan
 $configTarget = Join-Path $distApp "config"
 New-Item -ItemType Directory -Path $configTarget -Force | Out-Null
 Copy-Item "src\config\config.example.ini" $configTarget -Force
+Copy-Item "config\machines.example.ini" $configTarget -Force
 Copy-Item "BorneCommander.ico" $distApp -Force
 New-Item -ItemType Directory -Path "$distApp\documents" -Force | Out-Null
 foreach ($language in @("FR", "EN")) {
@@ -83,6 +84,7 @@ Write-Host "== Verification ==" -ForegroundColor Cyan
 $checks = @(
     "RBM.exe",
     "config\config.example.ini",
+    "config\machines.example.ini",
     "tools\plink.exe",
     "tools\pscp.exe",
     "tools\simulator\rbm_local_evse_simulator.py"
