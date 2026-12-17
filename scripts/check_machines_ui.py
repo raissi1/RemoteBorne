@@ -33,6 +33,36 @@ def run(scale=1.3333):
         def settle(ms=100):
             workspace.root.after(ms, workspace.root.quit)
             workspace.root.mainloop()
+        def audit_profile_dialog(dialog):
+            def visible(widget):
+                assert widget.winfo_ismapped()
+                left, top = widget.winfo_rootx(), widget.winfo_rooty()
+                right, bottom = left + widget.winfo_width(), top + widget.winfo_height()
+                parent = widget.master
+                while parent is not None:
+                    assert left >= parent.winfo_rootx() and top >= parent.winfo_rooty()
+                    assert right <= parent.winfo_rootx() + parent.winfo_width() + 1
+                    assert bottom <= parent.winfo_rooty() + parent.winfo_height() + 1
+                    if parent is dialog:
+                        break
+                    parent = parent.master
+            original = dialog.geometry()
+            buttons = dialog._rbm_profile_actions.winfo_children()
+            assert {str(button.cget('text')) for button in buttons} == {'Fermer', 'Enregistrer'}
+            fields = [child for child in dialog._rbm_profile_form.winfo_children() if child.winfo_class() == 'TEntry']
+            # Natural startup size and a small manually resized window must
+            # both retain real, clickable Save/Close controls in their footer.
+            for geometry in (original, f'{dialog.winfo_width()}x280'):
+                dialog.geometry(geometry); settle()
+                for button in buttons:
+                    visible(button)
+                for field in fields:
+                    field.focus_force(); settle()
+                    visible(field)
+                    for button in buttons:
+                        visible(button)
+            dialog.geometry(original); settle()
+
         # Full legacy UI and menus exist before any profile/SSH connection.
         startup = workspace.active_session()['app']
         initial_connect.assert_not_called()
@@ -178,11 +208,12 @@ def run(scale=1.3333):
         # Edit a closed profile through its actual form; preserve its password.
         workspace._edit(first); settle()
         dialog = [child for child in workspace.root.winfo_children() if isinstance(child, tk.Toplevel)][-1]
-        form = dialog.winfo_children()[0]
+        audit_profile_dialog(dialog)
+        form = dialog._rbm_profile_form
         entries = [child for child in form.winfo_children() if child.winfo_class() == 'TEntry']
         assert entries[-1].get() == 'one%'
         entries[1].delete(0, 'end'); entries[1].insert(0, '192.168.1.99')
-        actions = form.winfo_children()[-1]
+        actions = dialog._rbm_profile_actions
         [button for button in actions.winfo_children() if str(button.cget('text')) == 'Enregistrer'][0].invoke()
         settle()
         edited = next(p for p in workspace.store.load() if p.id == first.id)
@@ -192,18 +223,29 @@ def run(scale=1.3333):
         workspace.select_profile(second.id); settle()
         workspace.add_profile(); settle()
         dialog = [child for child in workspace.root.winfo_children() if isinstance(child, tk.Toplevel)][-1]
-        form = dialog.winfo_children()[0]
+        audit_profile_dialog(dialog)
+        form = dialog._rbm_profile_form
         entries = [child for child in form.winfo_children() if child.winfo_class() == 'TEntry']
         entries[0].insert(0, 'Borne ajoutée')
         entries[1].insert(0, '192.168.1.77')
         entries[-1].insert(0, 'new%password')
-        [button for button in form.winfo_children()[-1].winfo_children() if str(button.cget('text')) == 'Enregistrer'][0].invoke(); settle()
+        [button for button in dialog._rbm_profile_actions.winfo_children() if str(button.cget('text')) == 'Enregistrer'][0].invoke(); settle()
         added = workspace.selected()
         assert added.name == 'Borne ajoutée' and added.password == 'new%password'
         assert not workspace.active_session()['app'].connected
         with patch('src.machines_ui.messagebox.askyesno', return_value=True):
             workspace.bar.delete_button.invoke(); settle()
         assert added.id not in [p.id for p in workspace.store.load()]
+        # Close must discard a valid unsaved form, never save it implicitly.
+        previous_bytes = workspace.store.path.read_bytes()
+        workspace.add_profile(); settle()
+        dialog = [child for child in workspace.root.winfo_children() if isinstance(child, tk.Toplevel)][-1]
+        entries = [child for child in dialog._rbm_profile_form.winfo_children() if child.winfo_class() == 'TEntry']
+        entries[0].insert(0, 'Ne pas enregistrer')
+        entries[1].insert(0, '192.168.1.88')
+        [button for button in dialog._rbm_profile_actions.winfo_children() if str(button.cget('text')) == 'Fermer'][0].invoke(); settle()
+        assert not dialog.winfo_exists()
+        assert workspace.store.path.read_bytes() == previous_bytes
         workspace.select_profile(second.id); settle()
         for width, height in ((1920, 1040), (1366, 720), (1024, 650)):
             workspace.root.geometry(f'{width}x{height}')

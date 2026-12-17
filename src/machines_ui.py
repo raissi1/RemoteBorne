@@ -12,10 +12,10 @@ import ttkbootstrap as ttk
 
 try:
     from .machine_profiles import MachineProfile, ProfileStore, session_config
-    from .utils_ui import apply_window_icon, center_window, ui_font
+    from .utils_ui import apply_window_icon, center_window, ui_font, ScrollableFrame
 except ImportError:
     from machine_profiles import MachineProfile, ProfileStore, session_config
-    from utils_ui import apply_window_icon, center_window, ui_font
+    from utils_ui import apply_window_icon, center_window, ui_font, ScrollableFrame
 
 
 class SessionPane(ttk.Frame):
@@ -371,12 +371,20 @@ class MachinesWorkspace:
             messagebox.showinfo('Mes bornes', 'Déconnectez cette borne et terminez ses opérations avant de modifier son profil.', parent=self.root)
             return
         win = tk.Toplevel(self.root)
+        win.withdraw()
         win.title('Modifier une borne' if profile else 'Ajouter une borne')
         apply_window_icon(win)
         win.transient(self.root)
-        frame = ttk.Frame(win, padding=12)
-        frame.pack(fill='both', expand=True)
+        shell = ttk.Frame(win, padding=12)
+        shell.pack(fill='both', expand=True)
+        shell.columnconfigure(0, weight=1)
+        shell.rowconfigure(0, weight=1)
+        scroll = ScrollableFrame(shell, horizontal=False)
+        scroll.grid(row=0, column=0, sticky='nsew')
+        frame = scroll.content
         frame.columnconfigure(1, weight=1)
+        win._rbm_profile_form = frame
+        win._rbm_profile_scroll = scroll
         values = {}
         initial = dict(name='', host='', port='22', username='root', password='') if not profile else dict(name=profile.name, host=profile.host, port=str(profile.port), username=profile.username, password=profile.password)
         labels = dict(name='Nom', host='Adresse IP / nom', port='Port', username='Utilisateur', password='Mot de passe')
@@ -387,7 +395,9 @@ class MachinesWorkspace:
             entry.grid(row=row, column=1, sticky='ew', pady=4)
             if key == 'name':
                 entry.focus_set()
-        ttk.Label(frame, text='Changer l’IP conserve les autres paramètres.').grid(row=5, column=0, columnspan=2, sticky='w', pady=8)
+        hint = ttk.Label(frame, text='Changer l’IP conserve les autres paramètres.', wraplength=420)
+        hint.grid(row=5, column=0, columnspan=2, sticky='w', pady=8)
+        frame.bind('<Configure>', lambda event: hint.configure(wraplength=max(180, event.width - 4)), add='+')
         def save():
             try:
                 fields = {key: value.get() for key, value in values.items()}
@@ -402,12 +412,21 @@ class MachinesWorkspace:
             if self._save(updated):
                 self.select_profile(changed.id)
                 win.destroy()
-        actions = ttk.Frame(frame)
-        actions.grid(row=6, column=0, columnspan=2, sticky='e')
-        ttk.Button(actions, text='Annuler', command=win.destroy, padding=(8, 3)).pack(side='left', padx=4)
-        ttk.Button(actions, text='Enregistrer', command=save, padding=(8, 3)).pack(side='left')
-        center_window(self.root, win, 490, 335)
+        ttk.Separator(shell).grid(row=1, column=0, sticky='ew', pady=(8, 0))
+        actions = ttk.Frame(shell)
+        actions.grid(row=2, column=0, sticky='e', pady=(8, 0))
+        win._rbm_profile_actions = actions
+        ttk.Button(actions, text='Fermer', command=win.destroy, padding=(8, 3)).pack(side='left', padx=(0, 6))
+        ttk.Button(actions, text='Enregistrer', command=save, bootstyle='primary', padding=(8, 3)).pack(side='left')
+        win.update_idletasks()
+        width = max(490, frame.winfo_reqwidth() + 48, actions.winfo_reqwidth() + 32)
+        height = frame.winfo_reqheight() + actions.winfo_reqheight() + 48
+        win.minsize(max(360, actions.winfo_reqwidth() + 32), 240)
+        center_window(self.root, win, width, height)
         win.bind('<Escape>', lambda _event: win.destroy())
+        win.bind('<Control-s>', lambda _event: save())
+        win.deiconify()
+        win.lift()
         win.grab_set()
 
     def delete_selected(self):

@@ -7,6 +7,9 @@ Elle ajoute une **liste déroulante de bornes sur une seule ligne sous les logos
 ## Utilisation
 
 - **+ Ajouter** : nom, adresse IP ou nom réseau, port, utilisateur et mot de passe.
+  Les boutons **Enregistrer** et **Fermer** sont dans une barre fixe en bas.
+  La taille initiale suit les caractères affichés et le formulaire seul défile
+  si nécessaire. **Ctrl+S** enregistre ; **Échap** ferme sans enregistrer.
 - **Liste Borne** : sélectionne la machine à afficher. Une session déjà ouverte
   reste connectée ; le changement d'affichage n'envoie aucune commande SSH.
 - **Connecter / Entrée** : ouvre la borne sélectionnée, sans doubler une connexion
