@@ -305,7 +305,7 @@ def load_config() -> configparser.ConfigParser:
 # Application principale
 # ----------------------------------------------------------------------
 class RemoteBorneApp:
-    def __init__(self, config: configparser.ConfigParser, root=None):
+    def __init__(self, config: configparser.ConfigParser, root=None, auto_connect=True):
         if root is not None:
             root.session_app = self
         # ---------- CONFIG ----------
@@ -515,7 +515,12 @@ class RemoteBorneApp:
         self.ssh_queue = SSHQueue(self.ssh, self.root, log=self.log)
 
         # On démarre le thread interne de SSHManager
-        self.ssh.start()
+        if auto_connect:
+            self.ssh.start()
+        else:
+            self._manual_disconnect_mode = True
+            if hasattr(self.root, 'connection_pending'):
+                self.root.connection_pending = False
 
 
 
@@ -2355,6 +2360,8 @@ class RemoteBorneApp:
                 self._set_led(True)
                 self._update_controls_state()
                 self.refresh_file_list()
+                self._start_alive_monitor()
+                self._start_monitor()
                 self.root.after(3000, self.update_monitor)
 
         # On reposte dans le thread principal Tk

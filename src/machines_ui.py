@@ -151,7 +151,13 @@ class MachinesWorkspace:
         apply_window_icon(self.root)
         self.root.minsize(1000, 650)
         center_window(None, self.root, int(self.root.winfo_screenwidth() * .95), int(self.root.winfo_screenheight() * .96))
+        ssh = config['SSH']
+        self.current_profile = MachineProfile(
+            id='session_' + uuid.uuid4().hex, name='Session courante', host=ssh.get('host', ''),
+            username=ssh.get('username', 'root'), password=ssh.get('password', ''),
+            port=ssh.getint('port', 22))
         self.sessions = {}
+        self._building_session = False
         self.profiles = []
         self._selected_profile_id = None
         self._profile_ids = []
@@ -181,24 +187,10 @@ class MachinesWorkspace:
 
     def _build(self):
         self.selector_rows = []
-        self.profile_menu = tk.Menu(self.root, tearoff=0)
-        self.profile_menu.add_command(label='Fermer la session', command=self.close_active)
-        self.profile_menu.add_separator()
-        self.profile_menu.add_command(label='Supprimer le profil', command=self.delete_selected)
         self.view = ttk.Frame(self.root)
         self.view.pack(fill='both', expand=True)
         self.view.columnconfigure(0, weight=1)
         self.view.rowconfigure(0, weight=1)
-        self.welcome = ttk.Frame(self.view, padding=12)
-        self.welcome.grid(row=0, column=0, sticky='nsew')
-        ttk.Label(self.welcome, text='Remote Borne Control Interface (RBM)',
-                  font=ui_font(self.root, 13), anchor='center').pack(fill='x', pady=(0, 6))
-        self.welcome_selector = self._create_selector(self.welcome)
-        self.welcome_selector.pack(fill='x')
-        self.welcome_connect = self.welcome_selector.connect_button
-        self.welcome_title = ttk.Label(self.welcome, text='Ajoutez une borne avec le bouton + Ajouter.')
-        self.welcome_title.pack(anchor='w', pady=12)
-
     def _create_selector(self, parent):
         row = ttk.Frame(parent, padding=(0, 3))
         row.columnconfigure(1, weight=1)
@@ -213,7 +205,8 @@ class MachinesWorkspace:
         ttk.Button(row, text='+ Ajouter', command=self.add_profile, padding=(8, 3)).grid(row=0, column=3, padx=(6, 0))
         row.edit_button = ttk.Button(row, text='Modifier', command=self.edit_selected, padding=(8, 3))
         row.edit_button.grid(row=0, column=4, padx=(6, 0))
-        ttk.Menubutton(row, text='Options', menu=self.profile_menu, padding=(8, 3)).grid(row=0, column=5, padx=(6, 0))
+        row.delete_button = ttk.Button(row, text='Supprimer', command=self.delete_selected, padding=(8, 3))
+        row.delete_button.grid(row=0, column=5, padx=(6, 0))
         self.selector_rows.append(row)
         def removed(event):
             if event.widget is row and row in self.selector_rows:
@@ -254,7 +247,7 @@ class MachinesWorkspace:
     @property
     def bar(self):
         session = self.active_session()
-        return session['pane'].machine_selector if session else self.welcome_selector
+        return session['pane'].machine_selector
 
     @property
     def profile_combo(self):
@@ -268,8 +261,13 @@ class MachinesWorkspace:
     def edit_button(self):
         return self.bar.edit_button
 
+    def available_profiles(self):
+        if not self.profiles or self.current_profile.id in self.sessions:
+            return [self.current_profile] + self.profiles
+        return list(self.profiles)
+
     def selected(self):
-        return next((p for p in self.profiles if p.id == self._selected_profile_id), None)
+        return next((p for p in self.available_profiles() if p.id == self._selected_profile_id), None)
 
     def select_profile(self, identifier):
         """Switch the visible target only; never reconnect an existing session."""
@@ -285,12 +283,13 @@ class MachinesWorkspace:
             self.select_profile(self._profile_ids[index])
 
     def refresh_profiles(self, activate=True):
-        identifiers = [p.id for p in self.profiles]
+        profiles = self.available_profiles()
+        identifiers = [p.id for p in profiles]
         if self._selected_profile_id not in identifiers:
             self._selected_profile_id = identifiers[0] if identifiers else None
         self._profile_ids = identifiers
         labels = []
-        for profile in self.profiles:
+        for profile in profiles:
             session = self.sessions.get(profile.id)
             if session:
                 app = session['app']
@@ -298,7 +297,8 @@ class MachinesWorkspace:
                 host, port = app.host, app.port
             else:
                 host, port, state = profile.host, profile.port, 'Déconnectée'
-            labels.append(f'{profile.name} — {host}:{port} · {state}')
+            endpoint = f'{host}:{port}' if host else 'Non configurée'
+            labels.append(f'{profile.name} — {endpoint} · {state}')
         state = 'normal' if self.selected() else 'disabled'
         for row in self.selector_rows:
             if tuple(row.profile_combo.cget('values')) != tuple(labels):
@@ -309,20 +309,43 @@ class MachinesWorkspace:
                 row.profile_combo.set('Ajouter une borne')
             row.connect_button.configure(state=state)
             row.edit_button.configure(state=state)
-        self.profile_menu.entryconfigure('Supprimer le profil', state=state)
+            row.delete_button.configure(state='normal' if self.selected() and self.selected().id != self.current_profile.id else 'disabled')
         if activate:
             self._activate()
+
+    def _editable_session(self, identifier):
+        session = self.sessions.get(identifier)
+        if not session:
+            return True
+        app = session['app']
+        return (not app.connected and not app.ssh._reconnect_in_progress
+                and not session['pane'].connection_pending and not self._busy(app))
+
+    def _dispose_session(self, identifier):
+        session = self.sessions.pop(identifier, None)
+        if session:
+            session['app'].on_exit(close_session=False)
+            session['tab'].destroy()
 
     def _save(self, profiles):
         if self._profile_error:
             messagebox.showerror('Mes bornes', self._profile_error, parent=self.root)
+            return False
+        profiles = list(profiles)
+        updated = {p.id: p for p in profiles}
+        affected = [identifier for identifier, session in self.sessions.items()
+                    if identifier != self.current_profile.id and updated.get(identifier) != session['profile']]
+        if any(not self._editable_session(identifier) for identifier in affected):
+            messagebox.showinfo('Mes bornes', 'Déconnectez la borne et terminez ses opérations avant de modifier ou supprimer son profil.', parent=self.root)
             return False
         try:
             self.store.save(profiles)
         except (OSError, ValueError) as exc:
             messagebox.showerror('Enregistrement impossible', str(exc), parent=self.root)
             return False
-        self.profiles = list(profiles)
+        for identifier in affected:
+            self._dispose_session(identifier)
+        self.profiles = profiles
         self.refresh_profiles()
         return True
 
@@ -335,8 +358,9 @@ class MachinesWorkspace:
             self._edit(profile)
 
     def _edit(self, profile):
-        if profile and profile.id in self.sessions:
-            messagebox.showinfo('Mes bornes', 'Fermez cette session avant de modifier sa cible. Les autres bornes restent connectées.', parent=self.root)
+        adding = profile is None or profile.id == self.current_profile.id
+        if not adding and not self._editable_session(profile.id):
+            messagebox.showinfo('Mes bornes', 'Déconnectez cette borne et terminez ses opérations avant de modifier son profil.', parent=self.root)
             return
         win = tk.Toplevel(self.root)
         win.title('Modifier une borne' if profile else 'Ajouter une borne')
@@ -362,11 +386,11 @@ class MachinesWorkspace:
                 fields['port'] = int(fields['port'])
                 for key in ('name', 'host', 'username'):
                     fields[key] = fields[key].strip()
-                changed = replace(profile, **fields).validate() if profile else MachineProfile.new(**fields)
+                changed = MachineProfile.new(**fields) if adding else replace(profile, **fields).validate()
             except ValueError:
                 messagebox.showerror('Profil invalide', 'Vérifiez le nom, l’adresse, le port (1–65535) et l’utilisateur. Chaque champ doit tenir sur une seule ligne.', parent=win)
                 return
-            updated = [changed if p.id == changed.id else p for p in self.profiles] if profile else self.profiles + [changed]
+            updated = self.profiles + [changed] if adding else [changed if p.id == changed.id else p for p in self.profiles]
             if self._save(updated):
                 self.select_profile(changed.id)
                 win.destroy()
@@ -380,10 +404,10 @@ class MachinesWorkspace:
 
     def delete_selected(self):
         profile = self.selected()
-        if not profile:
+        if not profile or profile.id == self.current_profile.id:
             return
-        if profile.id in self.sessions:
-            messagebox.showinfo('Mes bornes', 'Fermez cette session avant de supprimer son profil.', parent=self.root)
+        if not self._editable_session(profile.id):
+            messagebox.showinfo('Mes bornes', 'Déconnectez cette borne et terminez ses opérations avant de supprimer son profil.', parent=self.root)
             return
         if messagebox.askyesno('Supprimer', f'Supprimer le profil « {profile.name} » ?', parent=self.root):
             self._save([p for p in self.profiles if p.id != profile.id])
@@ -395,17 +419,15 @@ class MachinesWorkspace:
         return 'break'
 
     def open_profile(self, profile):
-        if profile.id in self.sessions:
-            session = self.sessions[profile.id]
-            self.select_profile(profile.id)
-            if (not session['app'].connected and not session['pane'].connection_pending
-                    and not session['app'].ssh._reconnect_in_progress):
-                session['pane'].connection_pending = True
-                session['app'].force_reconnect()
-            return
-        # All existing controls are built unchanged inside this session owner.
-        self._selected_profile_id = profile.id
-        self.refresh_profiles()
+        self.select_profile(profile.id)
+        session = self.sessions.get(profile.id)
+        if session and not session['app'].connected and not session['pane'].connection_pending and not session['app'].ssh._reconnect_in_progress:
+            session['pane'].connection_pending = True
+            session['app'].force_reconnect()
+
+    def _create_session(self, profile):
+        # Construct the complete classic interface without sending SSH traffic.
+        self._building_session = True
         tab = ttk.Frame(self.view)
         tab.grid(row=0, column=0, sticky='nsew')
         pane = SessionPane(tab, self.root, profile.name, self._activate)
@@ -413,7 +435,7 @@ class MachinesWorkspace:
         pane.edit_profile = lambda: self._edit(profile)
         pane.build_machine_selector = lambda header: self._embed_selector(header, pane)
         try:
-            app = self.app_factory(session_config(self.config, profile), root=pane)
+            app = self.app_factory(session_config(self.config, profile), root=pane, auto_connect=False)
         except Exception:
             partial = getattr(pane, 'session_app', None)
             if partial is not None:
@@ -427,44 +449,37 @@ class MachinesWorkspace:
                 partial._closing = True
             pane.destroy()
             tab.destroy()
+            self._building_session = False
             messagebox.showerror('Ouverture impossible', 'Impossible d’ouvrir cette session. Vérifiez la configuration et les outils SSH.', parent=self.root)
             return
+        self._building_session = False
         self.sessions[profile.id] = dict(app=app, tab=tab, pane=pane, profile=profile)
         # Never route a session's network editor to the shared legacy config.ini.
-        pane.on_close = lambda: self.close_session(profile.id)
-        self.select_profile(profile.id)
+        pane.on_close = lambda: self.close()
+        return self.sessions[profile.id]
 
     def active_session(self):
         return self.sessions.get(self._selected_profile_id)
 
     def _activate(self, _event=None):
+        if self._building_session:
+            return
         session = self.active_session()
-        # A saved but unopened profile must never leave another target's
-        # operational controls displayed under its name.
+        if not session:
+            profile = self.selected()
+            if profile:
+                session = self._create_session(profile)
+        if not session:
+            return
         for other in self.sessions.values():
             if other is not session and other['tab'].winfo_manager():
                 other['tab'].grid_remove()
-        if session:
-            self.welcome.grid_remove()
-            if not session['tab'].winfo_manager():
-                session['tab'].grid(row=0, column=0, sticky='nsew')
-            self.root.configure(menu=session['pane'].menu or '')
-            app = session['app']
-            simulation = ' — SIMULATION' if app._simulation_mode else ''
-            self.root.title(f"RBM V18 — {session['profile'].name} — {app.host}:{app.port}{simulation}")
-        else:
-            self.welcome.grid(row=0, column=0, sticky='nsew')
-            profile = self.selected()
-            if profile:
-                self.welcome_title.configure(text=f'{profile.name} — {profile.host}:{profile.port}\nCliquez sur Connecter pour ouvrir cette borne.')
-                self.welcome_connect.configure(state='normal')
-                self.root.title(f'RBM V18 — {profile.name} — Déconnectée')
-            else:
-                self.welcome_title.configure(text='Ajoutez une borne avec le bouton + Ajouter.')
-                self.welcome_connect.configure(state='disabled')
-                self.root.title('Remote Borne Control Interface — V18')
-            self.root.configure(menu='')
-        self.profile_menu.entryconfigure('Fermer la session', state='normal' if session else 'disabled')
+        if not session['tab'].winfo_manager():
+            session['tab'].grid(row=0, column=0, sticky='nsew')
+        self.root.configure(menu=session['pane'].menu or '')
+        app = session['app']
+        simulation = ' — SIMULATION' if app._simulation_mode else ''
+        self.root.title(f"RBM V18 — {session['profile'].name} — {app.host}:{app.port}{simulation}")
 
     def _identify_window(self, event):
         window = event.widget
@@ -497,9 +512,7 @@ class MachinesWorkspace:
         if self._busy(session['app']):
             messagebox.showinfo('Session occupée', 'Terminez la commande, le transfert ou la séquence avant de fermer cette session.', parent=self.root)
             return False
-        session['app'].on_exit(close_session=False)
-        session['tab'].destroy()
-        del self.sessions[identifier]
+        self._dispose_session(identifier)
         if identifier == self._selected_profile_id and self.sessions:
             self._selected_profile_id = next(iter(self.sessions))
         self.refresh_profiles()

@@ -23,16 +23,40 @@ def run(scale=1.3333):
     cfg.read(ROOT / 'config/config.example.ini')
     cfg['SSH']['host'] = ''
     errors = []
-    with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.SSHManager.start'), patch('src.machines_ui.messagebox.showerror', side_effect=lambda *a, **k: errors.append(a)):
+    with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.SSHManager.start') as initial_connect, patch('src.RemoteBorneManager.SSHManager.force_reconnect'), patch('src.machines_ui.messagebox.showerror', side_effect=lambda *a, **k: errors.append(a)):
         workspace = MachinesWorkspace(cfg, Path(directory) / 'machines.ini', RemoteBorneApp)
         workspace.root.tk.call('tk', 'scaling', scale)
         workspace.root.report_callback_exception = lambda *args: errors.append(args)
         def settle(ms=100):
             workspace.root.after(ms, workspace.root.quit)
             workspace.root.mainloop()
+        # Full legacy UI and menus exist before any profile/SSH connection.
+        startup = workspace.active_session()['app']
+        initial_connect.assert_not_called()
+        assert not startup.connected
+        assert startup.file_list.winfo_exists() and startup.btn_send_power.winfo_exists()
+        menu = startup.root.menu
+        menu_labels = [menu.entrycget(index, 'label') for index in range(menu.index('end') + 1) if menu.type(index) == 'cascade']
+        assert menu_labels == ['File', 'View', 'Debug', 'Tools', 'Energy', 'Network', 'Terminal', 'Tests', 'Help']
+        assert startup.simulator_menu.entrycget(0, 'state') != 'disabled'
+        with patch.object(workspace, 'close') as exit_application:
+            startup.file_menu.invoke('Exit')
+            exit_application.assert_called_once()
+        assert startup.root.machine_selector.delete_button.winfo_exists()
+        simulator = Mock()
+        with patch.object(startup, '_load_simulator_module', return_value=simulator), patch('src.RemoteBorneManager.messagebox.askyesno', return_value=True):
+            # Invoke the actual menu command bound by the existing application.
+            startup.simulator_menu.invoke(0); settle()
+            simulator.LocalSshServer.return_value.start.assert_called_once()
+            assert startup._simulation_mode and startup.host == '127.0.0.1' and startup.port == 2222
+            startup.stop_local_simulator(); settle()
+            simulator.LocalSshServer.return_value.stop.assert_called_once()
+            assert not startup._simulation_mode
+        startup._manual_disconnect(); settle()
         first = MachineProfile.new(name='Borne labo', host='192.168.1.40', password='one%')
         second = MachineProfile.new(name='Borne atelier', host='192.168.1.52', password='two%')
         assert workspace._save([first, second])
+        assert workspace.close_session(workspace.current_profile.id)
         workspace.open_profile(first)
         workspace.open_profile(second)
         settle()
@@ -96,7 +120,11 @@ def run(scale=1.3333):
         workspace.profile_combo.current(2)
         workspace.profile_combo.event_generate('<<ComboboxSelected>>'); settle()
         assert workspace.selected().id == third.id
-        assert workspace.active_session() is None
+        unopened = workspace.active_session()['app']
+        assert not unopened.connected and unopened.host == third.host
+        assert unopened.file_list.winfo_exists()
+        assert str(workspace.root.cget('menu')) == str(unopened.root.menu)
+        assert unopened.simulator_menu.entrycget(0, 'state') != 'disabled'
         assert not a.root.winfo_ismapped() and not b.root.winfo_ismapped()
         assert a.ssh.connected and b.ssh.connected
         workspace.profile_combo.current(1)
@@ -146,9 +174,20 @@ def run(scale=1.3333):
         # Keep original P/Q/CosPhi/Idle controls and full width when resizing.
         workspace.select_profile(second.id); settle()
         workspace.add_profile(); settle()
-        for child in workspace.root.winfo_children():
-            if isinstance(child, tk.Toplevel):
-                child.destroy()
+        dialog = [child for child in workspace.root.winfo_children() if isinstance(child, tk.Toplevel)][-1]
+        form = dialog.winfo_children()[0]
+        entries = [child for child in form.winfo_children() if child.winfo_class() == 'TEntry']
+        entries[0].insert(0, 'Borne ajoutée')
+        entries[1].insert(0, '192.168.1.77')
+        entries[-1].insert(0, 'new%password')
+        [button for button in form.winfo_children()[-1].winfo_children() if str(button.cget('text')) == 'Enregistrer'][0].invoke(); settle()
+        added = workspace.selected()
+        assert added.name == 'Borne ajoutée' and added.password == 'new%password'
+        assert not workspace.active_session()['app'].connected
+        with patch('src.machines_ui.messagebox.askyesno', return_value=True):
+            workspace.bar.delete_button.invoke(); settle()
+        assert added.id not in [p.id for p in workspace.store.load()]
+        workspace.select_profile(second.id); settle()
         for width, height in ((1450, 900), (1024, 650)):
             workspace.root.geometry(f'{width}x{height}')
             settle()
@@ -156,14 +195,26 @@ def run(scale=1.3333):
             assert b.btn_idle.winfo_exists()
             assert b.root.winfo_width() >= workspace.root.winfo_width() - 24
             assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 8
-            for control in (workspace.profile_combo, workspace.connect_button, workspace.edit_button):
+            for control in (workspace.profile_combo, workspace.connect_button, workspace.edit_button, workspace.bar.delete_button):
                 assert control.winfo_rootx() >= workspace.root.winfo_rootx()
                 assert control.winfo_rootx() + control.winfo_width() <= workspace.root.winfo_rootx() + workspace.root.winfo_width()
+        # Deleting every saved profile must retain the full UI and Tools menu.
+        for profile in list(workspace.profiles):
+            workspace.select_profile(profile.id); settle()
+            app = workspace.active_session()['app']
+            app._manual_disconnect(); settle()
+            with patch('src.machines_ui.messagebox.askyesno', return_value=True):
+                workspace.bar.delete_button.invoke(); settle()
+        assert workspace.store.load() == []
+        empty = workspace.active_session()['app']
+        assert empty.file_list.winfo_exists()
+        assert empty.simulator_menu.entrycget(0, 'state') != 'disabled'
+        assert str(workspace.root.cget('menu')) == str(empty.root.menu)
         workspace.close()
         workspace.root.after(250, workspace.root.quit)
         workspace.root.mainloop()
         assert not errors, errors
-        print('Two sessions, independent Idle dispatch, menu/Find routing, dialogs, close guards, compact selector and resize: OK')
+        print('Two sessions, independent Idle dispatch, menu/Find routing, dialogs, close guards, compact selector, simulator menu and resize: OK')
 
 
 if __name__ == '__main__':

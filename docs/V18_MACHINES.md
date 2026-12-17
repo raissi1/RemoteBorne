@@ -11,19 +11,28 @@ Elle ajoute une **liste déroulante de bornes sur une seule ligne sous les logos
   reste connectée ; le changement d'affichage n'envoie aucune commande SSH.
 - **Connecter / Entrée** : ouvre la borne sélectionnée, sans doubler une connexion
   déjà en cours. Les bornes précédentes restent connectées en arrière-plan.
-- **Modifier** ou **Network** : ferme d'abord la session concernée via **Options → Fermer
-  la session**, puis modifie son profil. Changer l'IP conserve les identifiants.
-- **Options** : fermer la session sélectionnée ou supprimer un profil fermé.
-  Une commande, un transfert ou une séquence doit être terminé avant fermeture.
+- **Modifier** ou **Network** : modifie le profil après déconnexion de cette borne.
+  Changer l'IP conserve les identifiants. Les opérations en cours sont protégées.
+- **Supprimer** : supprime un profil déconnecté après confirmation.
+- Le bouton **Disconnect** existant déconnecte seulement la borne affichée.
+  **Exit** ferme l'application, comme avant.
 
 Il n'y a ni panneau latéral, ni rangée d'onglets, ni bandeau de cible supplémentaire.
 Le sélecteur est intégré juste sous les logos et le nom de l’application.
-Les panneaux RBM existants conservent toute la largeur. Sélectionner une borne
-fermée affiche son invitation à se connecter, jamais les commandes d'une autre borne.
+Les panneaux RBM existants conservent toute la largeur. L'interface complète et
+les menus classiques sont disponibles dès le lancement, même sans connexion.
+Sélectionner une borne fermée affiche ses propres panneaux déconnectés, jamais
+les données ou les commandes d'une autre borne. Aucun écran d'accueil ne masque
+les menus Tools, Energy, Network, Terminal et Tests.
+
+Le simulateur reste dans **Tools → Start local simulator and connect** et
+**Tools → Connect to local simulator**, avec les mêmes commandes que précédemment.
+Si aucun profil n'est enregistré, une **Session courante** temporaire permet
+notamment d'utiliser le simulateur. Elle n'est pas ajoutée au fichier personnel.
 
 La connexion de `config/config.ini` est importée au premier lancement, si elle
 existe et si `config/machines.ini` n'existe pas. Rien ne se connecte automatiquement
-avant la sélection d'une borne. L'ancien fichier n'est pas réécrit.
+avant une action Connecter ou une commande de connexion du menu Tools. L'ancien fichier n'est pas réécrit.
 
 Les profils personnels sont dans **`config/machines.ini` à côté du programme**.
 Leur sauvegarde utilise un remplacement atomique, une sauvegarde précédente
@@ -67,7 +76,10 @@ python -B scripts/check_machines_ui.py
 Le deuxième contrôle nécessite un affichage. Il ouvre deux instances réelles de
 l'interface avec des backends SSH simulés, vérifie le dispatch Idle dans deux files
 réelles, les menus et Find, la fermeture isolée, le sélecteur compact, le
-redimensionnement et les fenêtres Energy, Migration et Test Sequence.
+redimensionnement et les fenêtres Energy, Migration et Test Sequence. Il vérifie également les menus
+avant toute connexion, l'action du simulateur avec un serveur simulé, le bouton
+Supprimer et le comportement Exit. Des tests sans affichage vérifient que le
+chargement des profils ne remplace jamais l'interface par un écran sans menus.
 Les tests de profils couvrent les mots de passe avec `%`, les IP modifiées, les
 fichiers endommagés, l'échec d'écriture et les écritures concurrentes.
 Les tests hors borne ne remplacent pas un essai du nouveau mode Idle sur l'EVSE.
