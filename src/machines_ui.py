@@ -219,9 +219,9 @@ class MachinesWorkspace:
         ttk.Separator(selection, orient='vertical').grid(row=0, column=3, sticky='ns', padx=12, pady=4)
         row.add_button = ttk.Button(selection, text='+ Add', command=self.add_profile, padding=(8, 3))
         row.add_button.grid(row=0, column=4)
-        row.edit_button = ttk.Button(selection, text='Edit', command=self.edit_selected, bootstyle='secondary-outline', padding=(8, 3))
+        row.edit_button = ttk.Button(selection, text='Edit', command=self.edit_selected, padding=(8, 3))
         row.edit_button.grid(row=0, column=5, padx=(6, 0))
-        row.delete_button = ttk.Button(selection, text='Delete', command=self.delete_selected, bootstyle='secondary-outline', padding=(8, 3))
+        row.delete_button = ttk.Button(selection, text='Delete', command=self.delete_selected, padding=(8, 3))
         row.delete_button.grid(row=0, column=6, padx=(6, 0))
         self.selector_rows.append(row)
         def removed(event):
