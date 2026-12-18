@@ -898,8 +898,8 @@ class RemoteBorneApp:
         layout.pack(fill="both", expand=True)
         layout.grid_propagate(False)
         layout.columnconfigure(0, weight=1)
-        layout.rowconfigure(0, weight=1)
-        layout.rowconfigure(1, weight=2)
+        layout.rowconfigure(0, weight=0)
+        layout.rowconfigure(1, weight=1)
         scroll = ScrollableFrame(layout)
         scroll.grid(row=0, column=0, sticky="nsew")
         self._main_scroll = scroll
@@ -939,7 +939,13 @@ class RemoteBorneApp:
             bootstyle="warning",
             anchor="center",
         )
-        self.simulation_banner.pack(fill="x")
+        def show_simulation_banner(*_args):
+            if self.simulation_var.get():
+                self.simulation_banner.pack(fill="x")
+            else:
+                self.simulation_banner.pack_forget()
+        self.simulation_var.trace_add("write", show_simulation_banner)
+        show_simulation_banner()
 
         right_logo_fr = ttk.Frame(header)
         right_logo_fr.grid(row=0, column=2, sticky="e")
@@ -1457,7 +1463,7 @@ class RemoteBorneApp:
 
         self.log_text = tk.Text(
             log_frame,
-            height=3,
+            height=5,
             wrap="word",
             state="disabled",
         )

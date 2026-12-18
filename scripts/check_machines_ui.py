@@ -259,6 +259,12 @@ def run(scale=1.3333):
                 assert log_widget.winfo_rooty() >= workspace.root.winfo_rooty()
                 assert log_widget.winfo_rooty() + log_widget.winfo_height() <= workspace.root.winfo_rooty() + workspace.root.winfo_height()
             assert b.log_text.winfo_height() >= b.log_text.winfo_reqheight()
+            assert int(b.log_text.cget('height')) >= 5
+            # Compact displays must still expose the bottom controls by scrolling.
+            b._main_scroll.canvas.yview_moveto(1); settle()
+            for control in (b.btn_monitor, b.btn_restart_services, b.btn_reboot):
+                assert control.winfo_rooty() + control.winfo_height() <= b._main_scroll.canvas.winfo_rooty() + b._main_scroll.canvas.winfo_height()
+            b._main_scroll.canvas.yview_moveto(0); settle()
             assert b._main_scroll.canvas.winfo_rooty() + b._main_scroll.canvas.winfo_height() <= b._main_log_frame.winfo_rooty()
             if width == 1920 and scale <= 2:
                 for control in (b.btn_monitor, b.btn_restart_services, b.btn_reboot, b.btn_send_power, b.btn_send_cosphi, b.btn_idle):

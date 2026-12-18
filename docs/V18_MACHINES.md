@@ -41,7 +41,9 @@ En Flatly, les boutons neutres ont un fond gris bleuté et les champs un contour
 contrasté pour rester repérables sur les écrans de bureau lumineux. Le texte des
 commandes désactivées reste lisible, sans modifier leur disponibilité.
 Les panneaux RBM existants conservent toute la largeur. Les logs disposent
-d’une zone réservée en bas, entièrement visible au redimensionnement.
+d’une zone réservée en bas avec au moins cinq lignes, entièrement visible au redimensionnement.
+L’espace vertical supplémentaire va aux logs. Le bandeau de simulation n’occupe
+une ligne que lorsque ce mode est actif.
 Sur petit écran, seul le haut de l’interface défile ; les logs restent accessibles. L'interface complète et
 les menus classiques sont disponibles dès le lancement, même sans connexion.
 Sélectionner une borne fermée affiche ses propres panneaux déconnectés, jamais
