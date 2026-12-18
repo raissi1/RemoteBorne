@@ -265,6 +265,9 @@ def run(scale=1.3333):
                     assert control.winfo_rooty() + control.winfo_height() <= b._main_scroll.canvas.winfo_rooty() + b._main_scroll.canvas.winfo_height(), str(control)
             assert b.root.winfo_width() >= workspace.root.winfo_width() - 24
             assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 16
+            assert int(workspace.bar.cget('highlightthickness')) == 1
+            assert workspace.bar.cget('highlightbackground') != workspace.bar.cget('background')
+            assert workspace.bar.winfo_width() >= workspace.root.winfo_width() - 70
             for control in (workspace.profile_combo, workspace.connect_button, workspace.edit_button, workspace.bar.add_button, workspace.bar.delete_button):
                 assert control.winfo_rootx() >= workspace.root.winfo_rootx()
                 assert control.winfo_rootx() + control.winfo_width() <= workspace.root.winfo_rootx() + workspace.root.winfo_width()

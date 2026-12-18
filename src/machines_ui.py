@@ -192,18 +192,19 @@ class MachinesWorkspace:
         self.view.columnconfigure(0, weight=1)
         self.view.rowconfigure(0, weight=1)
     def _create_selector(self, parent):
-        row = ttk.Frame(parent, padding=(12, 6), style='Machines.TFrame')
+        # A native highlight draws all four edges on Windows as well as Linux;
+        # ttk Frame themes can omit their border element entirely.
+        row = tk.Frame(parent, borderwidth=0, highlightthickness=1)
         def style_frame(_event=None):
             style = ttk.Style()
-            colors = style.colors
-            style.configure('Machines.TFrame', background=colors.bg,
-                            bordercolor=colors.border, lightcolor=colors.border,
-                            darkcolor=colors.border, borderwidth=1, relief='solid')
+            border = '#738496' if style.theme.type == 'light' else '#8495a6'
+            row.configure(background=style.colors.bg, highlightbackground=border,
+                          highlightcolor=border)
         style_frame()
         row.bind('<<ThemeChanged>>', style_frame, add='+')
         row.columnconfigure(0, weight=1)
         selection = ttk.Frame(row)
-        selection.grid(row=0, column=0, sticky='ew')
+        selection.grid(row=0, column=0, sticky='ew', padx=12, pady=6)
         selection.columnconfigure(1, weight=1)
         family, size, _ = ui_font(parent, 9)
         ttk.Label(selection, text='Machines', font=(family, size, 'bold')).grid(row=0, column=0, padx=(0, 10))
@@ -241,9 +242,7 @@ class MachinesWorkspace:
             row._fit_pending = None
             if row.winfo_exists():
                 height = max(child.winfo_reqheight() for child in row.winfo_children()) + 16
-                # Keep selection and actions together; only shrink on small screens.
-                natural_width = row.winfo_children()[0].winfo_reqwidth() + 28
-                row.configure(width=min(natural_width, max(250, pane.winfo_width() - 40)), height=height)
+                row.configure(width=max(250, pane.winfo_width() - 40), height=height)
         def request_fit(_event=None):
             if row._fit_pending is None:
                 row._fit_pending = pane.after_idle(fit)

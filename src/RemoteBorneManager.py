@@ -875,6 +875,11 @@ class RemoteBorneApp:
         )
 
         colors = self.style.colors
+        # Explicit outlines remain readable in both themes, including Windows.
+        section_border = "#738496" if self.style.theme.type == "light" else "#8495a6"
+        self.style.configure("Section.TLabelframe", bordercolor=section_border,
+                             lightcolor=section_border, darkcolor=section_border,
+                             borderwidth=1, relief="solid")
         outline = self.style.lookup("warning.TLabel", "foreground") or colors.warning
         disabled = self.style.lookup("TButton", "foreground", ("disabled",))
         self.style.configure("Disconnect.TButton", font=ui_font(self.root, 9),
