@@ -82,6 +82,10 @@ def configure_readable_styles(style):
         return
     disabled_bg = style.lookup("TButton", "background", ("disabled",))
     disabled_fg = style.lookup("TButton", "foreground", ("disabled",))
+    light_theme = _relative_luminance(colors.bg) >= .2
+    if light_theme:
+        # Stock Flatly controls nearly disappear on bright office monitors.
+        disabled_bg, disabled_fg = "#edf0f4", "#64748b"
     for semantic in ("primary", "secondary", "success", "info", "warning", "danger", "light", "dark"):
         background = getattr(colors, semantic)
         foreground = "#111111" if semantic in ("warning", "light") else "#ffffff"
@@ -105,11 +109,23 @@ def configure_readable_styles(style):
             foreground = "#" + "".join(f"{round(int(foreground[i:i+2], 16) * .85 + int(colors.fg[i:i+2], 16) * .15):02x}"
                                         for i in (1, 3, 5))
         style.configure(semantic + ".TLabel", foreground=foreground, background=colors.bg)
-    neutral = "#f1f3f5" if _relative_luminance(colors.bg) >= .2 else "#303030"
-    style.configure("TButton", background=neutral, foreground=colors.fg,
-                    bordercolor=colors.border, padding=(10, 6))
-    style.map("TButton", background=[("disabled", disabled_bg), ("pressed", colors.active), ("active", colors.active)],
-              foreground=[("disabled", disabled_fg), ("!disabled", colors.fg)])
+    neutral = "#e2e8f0" if light_theme else "#303030"
+    text = "#182638" if light_theme else colors.fg
+    border = "#64748b" if light_theme else colors.border
+    hover = "#ced8e3" if light_theme else colors.active
+    pressed = "#bac8d8" if light_theme else colors.active
+    style.configure("TButton", background=neutral, foreground=text,
+                    bordercolor=border, lightcolor=border, darkcolor=border, padding=(10, 6))
+    style.map("TButton", background=[("disabled", disabled_bg), ("pressed", pressed), ("active", hover)],
+              foreground=[("disabled", disabled_fg), ("!disabled", text)],
+              bordercolor=[("disabled", border), ("!disabled", border)])
+    if light_theme:
+        for name in ("TEntry", "TCombobox"):
+            style.configure(name, foreground=text, fieldbackground="#f8fafc",
+                            bordercolor=border, lightcolor=border, darkcolor=border)
+            style.map(name, foreground=[("disabled", disabled_fg), ("!disabled", text)],
+                      fieldbackground=[("disabled", disabled_bg), ("readonly", "#f8fafc"), ("!disabled", "#f8fafc")],
+                      bordercolor=[("focus", colors.primary), ("!focus", border)])
     style.configure("TNotebook.Tab", padding=(6, 3))
     selected_fg = "#ffffff" if _contrast("#ffffff", colors.selectbg) >= 4.5 else "#111111"
     style.map("TNotebook.Tab", background=[("selected", colors.selectbg)],

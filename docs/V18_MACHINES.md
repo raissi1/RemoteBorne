@@ -37,6 +37,9 @@ boutons de taille normale, carte Test Configuration indépendante, champs P/Q et
 CosPhi et boutons Send alignés, titres courts et boutons compacts. Les logos et
 les menus d'origine sont conservés. Le bloc de logs reste sombre dans les deux
 thèmes, y compris au premier affichage.
+En Flatly, les boutons neutres ont un fond gris bleuté et les champs un contour
+contrasté pour rester repérables sur les écrans de bureau lumineux. Le texte des
+commandes désactivées reste lisible, sans modifier leur disponibilité.
 Les panneaux RBM existants conservent toute la largeur. Les logs disposent
 d’une zone réservée en bas, entièrement visible au redimensionnement.
 Sur petit écran, seul le haut de l’interface défile ; les logs restent accessibles. L'interface complète et
