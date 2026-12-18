@@ -59,9 +59,13 @@ Leur sauvegarde utilise un remplacement atomique, une sauvegarde précédente
 `machines.ini.bak` et un verrou système `machines.ini.lock`. Un fichier invalide
 ou modifié par une autre instance n'est pas écrasé. Après une modification manuelle,
 redémarrer RBM pour recharger les profils. Les mots de passe sont en clair, comme
-demandé, et ne sont pas inclus dans les logs ni dans le package distribué.
-Le build copie uniquement `machines.example.ini`. Copier volontairement son fichier
-personnel dans la nouvelle version portable permet de conserver ses bornes.
+demandé, et ne sont pas inclus dans les logs.
+Le build inclut automatiquement `config/machines.ini` avec les identifiants enregistrés.
+Il prend le fichier du projet en priorité, sinon celui de l'ancienne version `dist/RBM`.
+Si aucun fichier n'existe, il crée un fichier vide : les bornes d'exemple ne deviennent
+pas des profils réels. Le fichier copié est vérifié avant de remplacer la version portable.
+Le script privilégie `.venv-build` et installe les dépendances manquantes.
+Lancer ` .\build_rbm.ps1` suffit lorsque Python 3.12 est installé.
 
 ## Isolation des sessions
 

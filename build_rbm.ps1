@@ -9,13 +9,18 @@ Set-Location $root
 Write-Host "== RBM build start ==" -ForegroundColor Cyan
 
 # Prefer the project environment even when the caller forgot to activate it.
+$buildPython = Join-Path $root ".venv-build\Scripts\python.exe"
 $venvPython = Join-Path $root ".venv\Scripts\python.exe"
 if ($env:RBM_PYTHON) {
     $python = $env:RBM_PYTHON
+} elseif (Test-Path $buildPython) {
+    $python = $buildPython
 } elseif (Test-Path $venvPython) {
     $python = $venvPython
 } else {
-    $python = (Get-Command python -ErrorAction Stop).Source
+    & py -3.12 -m venv (Join-Path $root ".venv-build")
+    if ($LASTEXITCODE -ne 0) { throw "Install Python 3.12 first: py install 3.12" }
+    $python = $buildPython
 }
 Write-Host "Python: $python"
 & $python -c "import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] < (3, 15) else 1)"
@@ -24,7 +29,9 @@ if ($LASTEXITCODE -ne 0) {
 }
 & $python -c "import PyInstaller, ttkbootstrap, reportlab, paramiko"
 if ($LASTEXITCODE -ne 0) {
-    throw "Missing build dependencies. Run: & '$python' -m pip install -r requirements.txt"
+    Write-Host "Installing build dependencies..." -ForegroundColor Cyan
+    & $python -m pip install -r (Join-Path $root "requirements.txt")
+    if ($LASTEXITCODE -ne 0) { throw "Build dependency installation failed." }
 }
 & $python -B scripts/pre_commit_quality_gate.py
 if ($LASTEXITCODE -ne 0) {
@@ -51,6 +58,29 @@ $configTarget = Join-Path $distApp "config"
 New-Item -ItemType Directory -Path $configTarget -Force | Out-Null
 Copy-Item "src\config\config.example.ini" $configTarget -Force
 Copy-Item "config\machines.example.ini" $configTarget -Force
+
+# Include the user's saved machines by default. Prefer the project configuration;
+# if profiles were edited in the portable app, preserve those on the next build.
+$machinesSource = Join-Path $root "config\machines.ini"
+if (!(Test-Path $machinesSource -PathType Leaf)) {
+    $machinesSource = Join-Path $finalApp "config\machines.ini"
+}
+$machinesTarget = Join-Path $configTarget "machines.ini"
+if (Test-Path $machinesSource -PathType Leaf) {
+    Copy-Item -LiteralPath $machinesSource -Destination $machinesTarget -Force
+    if ((Get-FileHash -LiteralPath $machinesSource).Hash -ne (Get-FileHash -LiteralPath $machinesTarget).Hash) {
+        throw "machines.ini copy verification failed. Previous portable version is unchanged."
+    }
+    Write-Host "Saved machine profiles included (including stored passwords)."
+} else {
+    # Do not turn the example addresses/passwords into real connection profiles.
+    [System.IO.File]::WriteAllText($machinesTarget, "; Add your machines from the Machines toolbar.`r`n")
+    Write-Host "Created empty config\machines.ini; add profiles from the app."
+}
+& $python -c "import sys; sys.path.insert(0, 'src'); from machine_profiles import ProfileStore; ProfileStore(sys.argv[1]).load()" $machinesTarget
+if ($LASTEXITCODE -ne 0) {
+    throw "Invalid machines.ini. Build stopped; the previous portable version is unchanged."
+}
 Copy-Item "BorneCommander.ico" $distApp -Force
 New-Item -ItemType Directory -Path "$distApp\documents" -Force | Out-Null
 foreach ($language in @("FR", "EN")) {
@@ -85,6 +115,7 @@ $checks = @(
     "RBM.exe",
     "config\config.example.ini",
     "config\machines.example.ini",
+    "config\machines.ini",
     "tools\plink.exe",
     "tools\pscp.exe",
     "tools\simulator\rbm_local_evse_simulator.py"
@@ -112,7 +143,7 @@ Write-Host "Documents copied: $docCount"
 if ($docCount -ne 4) {
     throw "Expected 4 V17 delivery documents in the package; found $docCount."
 }
-Write-Host "Clean configuration template copied; personal credentials are not packaged."
+Write-Host "Configuration templates and config\machines.ini included in the portable folder."
 
 $imgCount = 0
 if (Test-Path (Join-Path $distApp "imgs")) {

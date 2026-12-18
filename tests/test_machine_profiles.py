@@ -85,7 +85,7 @@ class TestMachineProfiles(unittest.TestCase):
             store.save([replace(profile, host='192.168.1.5')])
             self.assertEqual(store.load()[0].host, '192.168.1.5')
 
-    def test_portable_build_includes_modules_and_only_example_profiles(self):
+    def test_portable_build_includes_modules_and_saved_profiles(self):
         root = Path(__file__).resolve().parents[1]
         spec = (root / 'RBM.spec').read_text()
         build = (root / 'build_rbm.ps1').read_text()
@@ -94,7 +94,9 @@ class TestMachineProfiles(unittest.TestCase):
             self.assertIn('--hidden-import=' + module, build)
         self.assertIn('--paths=src', build)
         self.assertIn('machines.example.ini', build)
-        self.assertNotIn('Copy-Item "config' + chr(92) + 'machines.ini"', build)
+        self.assertIn('"config' + chr(92) + 'machines.ini"', build)
+        self.assertIn('ProfileStore(sys.argv[1]).load()', build)
+        self.assertIn('Get-FileHash -LiteralPath $machinesTarget', build)
         profiles = ProfileStore(root / 'config/machines.example.ini').load()
         self.assertEqual(len(profiles), 2)
         self.assertTrue(all(profile.password == 'CHANGE_ME' for profile in profiles))
