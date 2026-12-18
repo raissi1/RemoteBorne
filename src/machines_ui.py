@@ -192,14 +192,22 @@ class MachinesWorkspace:
         self.view.columnconfigure(0, weight=1)
         self.view.rowconfigure(0, weight=1)
     def _create_selector(self, parent):
-        row = ttk.Frame(parent, padding=(10, 6), borderwidth=1, relief='solid')
+        row = ttk.Frame(parent, padding=(12, 6), style='Machines.TFrame')
+        def style_frame(_event=None):
+            style = ttk.Style()
+            colors = style.colors
+            style.configure('Machines.TFrame', background=colors.bg,
+                            bordercolor=colors.border, lightcolor=colors.border,
+                            darkcolor=colors.border, borderwidth=1, relief='solid')
+        style_frame()
+        row.bind('<<ThemeChanged>>', style_frame, add='+')
         row.columnconfigure(0, weight=1)
         selection = ttk.Frame(row)
         selection.grid(row=0, column=0, sticky='ew')
         selection.columnconfigure(1, weight=1)
         family, size, _ = ui_font(parent, 9)
         ttk.Label(selection, text='Machines', font=(family, size, 'bold')).grid(row=0, column=0, padx=(0, 10))
-        row.profile_combo = ttk.Combobox(selection, state='readonly', width=34)
+        row.profile_combo = ttk.Combobox(selection, state='readonly', width=44)
         selection.columnconfigure(1, minsize=100)
         row.profile_combo.grid(row=0, column=1, sticky='ew')
         row.profile_combo.bind('<<ComboboxSelected>>', self._selection_changed)
@@ -207,11 +215,13 @@ class MachinesWorkspace:
         row.connect_button = ttk.Button(selection, text='Connect', command=self.connect_selected,
                                        bootstyle='primary', padding=(8, 3))
         row.connect_button.grid(row=0, column=2, padx=(8, 0))
-        ttk.Button(selection, text='+ Add', command=self.add_profile, padding=(8, 3)).grid(row=0, column=3, padx=(8, 0))
+        ttk.Separator(selection, orient='vertical').grid(row=0, column=3, sticky='ns', padx=12, pady=4)
+        row.add_button = ttk.Button(selection, text='+ Add', command=self.add_profile, padding=(8, 3))
+        row.add_button.grid(row=0, column=4)
         row.edit_button = ttk.Button(selection, text='Edit', command=self.edit_selected, bootstyle='secondary-outline', padding=(8, 3))
-        row.edit_button.grid(row=0, column=4, padx=(6, 0))
+        row.edit_button.grid(row=0, column=5, padx=(6, 0))
         row.delete_button = ttk.Button(selection, text='Delete', command=self.delete_selected, bootstyle='secondary-outline', padding=(8, 3))
-        row.delete_button.grid(row=0, column=5, padx=(6, 0))
+        row.delete_button.grid(row=0, column=6, padx=(6, 0))
         self.selector_rows.append(row)
         def removed(event):
             if event.widget is row and row in self.selector_rows:
@@ -231,7 +241,9 @@ class MachinesWorkspace:
             row._fit_pending = None
             if row.winfo_exists():
                 height = max(child.winfo_reqheight() for child in row.winfo_children()) + 16
-                row.configure(width=max(250, pane.winfo_width() - 40), height=height)
+                # Keep selection and actions together; only shrink on small screens.
+                natural_width = row.winfo_children()[0].winfo_reqwidth() + 28
+                row.configure(width=min(natural_width, max(250, pane.winfo_width() - 40)), height=height)
         def request_fit(_event=None):
             if row._fit_pending is None:
                 row._fit_pending = pane.after_idle(fit)
@@ -396,7 +408,7 @@ class MachinesWorkspace:
             entry.grid(row=row, column=1, sticky='ew', pady=4)
             if key == 'name':
                 entry.focus_set()
-        hint = ttk.Label(frame, text='Changing the IP keeps the other settings.', wraplength=420)
+        hint = ttk.Label(frame, text='Changing the IP keeps the other settings.', bootstyle='secondary', wraplength=420)
         hint.grid(row=5, column=0, columnspan=2, sticky='w', pady=8)
         frame.bind('<Configure>', lambda event: hint.configure(wraplength=max(180, event.width - 4)), add='+')
         def save():

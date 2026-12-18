@@ -22,8 +22,10 @@ Elle ajoute une **liste déroulante de bornes sur une seule ligne sous les logos
 
 Il n'y a ni panneau latéral, ni rangée d'onglets, ni bandeau de cible supplémentaire.
 Le cadre compact « Machines » est intégré juste sous les logos et le nom de
-l’application. La liste occupe l’espace disponible ; les boutons Connect, Add,
-Edit et Delete restent alignés. Une bordure discrète délimite ce bloc sans grand titre.
+l’application. La largeur de la liste reste limitée ; les boutons Connect, Add,
+Edit et Delete sont regroupés à côté. Une fine séparation distingue la connexion
+de la gestion des profils. Le cadre suit le contenu et se réduit sur petit écran,
+avec une bordure assortie au thème, sans grand titre.
 La fenêtre Add / Edit machine regroupe ses champs dans un cadre Connection settings
 et conserve Save / Close dans une barre fixe. Tous les nouveaux libellés et messages
 sont en anglais, comme le reste de RBM ; les noms personnels des bornes sont conservés.
