@@ -48,7 +48,7 @@ def run(scale=1.3333):
                     parent = parent.master
             original = dialog.geometry()
             buttons = dialog._rbm_profile_actions.winfo_children()
-            assert {str(button.cget('text')) for button in buttons} == {'Fermer', 'Enregistrer'}
+            assert {str(button.cget('text')) for button in buttons} == {'Close', 'Save'}
             fields = [child for child in dialog._rbm_profile_form.winfo_children() if child.winfo_class() == 'TEntry']
             # Natural startup size and a small manually resized window must
             # both retain real, clickable Save/Close controls in their footer.
@@ -150,7 +150,7 @@ def run(scale=1.3333):
         assert b.btn_disconnect.winfo_width() < workspace.root.winfo_width() // 4
         # Full-width legacy panels under a single-row selector, with no tabs.
         assert not any(child.winfo_class() in ('TNotebook', 'Treeview') for child in workspace.view.winfo_children())
-        assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 8
+        assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 16
         assert workspace.active_session()['pane'].winfo_width() >= workspace.root.winfo_width() - 24
         # The selector is below the original logo/title row, inside its header.
         for profile in (first, second):
@@ -214,7 +214,7 @@ def run(scale=1.3333):
         assert entries[-1].get() == 'one%'
         entries[1].delete(0, 'end'); entries[1].insert(0, '192.168.1.99')
         actions = dialog._rbm_profile_actions
-        [button for button in actions.winfo_children() if str(button.cget('text')) == 'Enregistrer'][0].invoke()
+        [button for button in actions.winfo_children() if str(button.cget('text')) == 'Save'][0].invoke()
         settle()
         edited = next(p for p in workspace.store.load() if p.id == first.id)
         assert edited.host == '192.168.1.99' and edited.password == 'one%'
@@ -229,7 +229,7 @@ def run(scale=1.3333):
         entries[0].insert(0, 'Borne ajoutée')
         entries[1].insert(0, '192.168.1.77')
         entries[-1].insert(0, 'new%password')
-        [button for button in dialog._rbm_profile_actions.winfo_children() if str(button.cget('text')) == 'Enregistrer'][0].invoke(); settle()
+        [button for button in dialog._rbm_profile_actions.winfo_children() if str(button.cget('text')) == 'Save'][0].invoke(); settle()
         added = workspace.selected()
         assert added.name == 'Borne ajoutée' and added.password == 'new%password'
         assert not workspace.active_session()['app'].connected
@@ -243,7 +243,7 @@ def run(scale=1.3333):
         entries = [child for child in dialog._rbm_profile_form.winfo_children() if child.winfo_class() == 'TEntry']
         entries[0].insert(0, 'Ne pas enregistrer')
         entries[1].insert(0, '192.168.1.88')
-        [button for button in dialog._rbm_profile_actions.winfo_children() if str(button.cget('text')) == 'Fermer'][0].invoke(); settle()
+        [button for button in dialog._rbm_profile_actions.winfo_children() if str(button.cget('text')) == 'Close'][0].invoke(); settle()
         assert not dialog.winfo_exists()
         assert workspace.store.path.read_bytes() == previous_bytes
         workspace.select_profile(second.id); settle()
@@ -264,7 +264,7 @@ def run(scale=1.3333):
                 for control in (b.btn_monitor, b.btn_restart_services, b.btn_reboot, b.btn_send_power, b.btn_send_cosphi, b.btn_idle):
                     assert control.winfo_rooty() + control.winfo_height() <= b._main_scroll.canvas.winfo_rooty() + b._main_scroll.canvas.winfo_height(), str(control)
             assert b.root.winfo_width() >= workspace.root.winfo_width() - 24
-            assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 8
+            assert workspace.bar.winfo_height() <= max(child.winfo_height() for child in workspace.bar.winfo_children()) + 16
             for control in (workspace.profile_combo, workspace.connect_button, workspace.edit_button, workspace.bar.delete_button):
                 assert control.winfo_rootx() >= workspace.root.winfo_rootx()
                 assert control.winfo_rootx() + control.winfo_width() <= workspace.root.winfo_rootx() + workspace.root.winfo_width()

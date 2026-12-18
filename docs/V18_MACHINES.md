@@ -6,24 +6,27 @@ Elle ajoute une **liste déroulante de bornes sur une seule ligne sous les logos
 
 ## Utilisation
 
-- **+ Ajouter** : nom, adresse IP ou nom réseau, port, utilisateur et mot de passe.
-  Les boutons **Enregistrer** et **Fermer** sont dans une barre fixe en bas.
+- **+ Add** : nom, adresse IP ou nom réseau, port, utilisateur et mot de passe.
+  Les boutons **Save** et **Close** sont dans une barre fixe en bas.
   La taille initiale suit les caractères affichés et le formulaire seul défile
   si nécessaire. **Ctrl+S** enregistre ; **Échap** ferme sans enregistrer.
 - **Liste Borne** : sélectionne la machine à afficher. Une session déjà ouverte
   reste connectée ; le changement d'affichage n'envoie aucune commande SSH.
-- **Connecter / Entrée** : ouvre la borne sélectionnée, sans doubler une connexion
+- **Connect / Entrée** : ouvre la borne sélectionnée, sans doubler une connexion
   déjà en cours. Les bornes précédentes restent connectées en arrière-plan.
-- **Modifier** ou **Network** : modifie le profil après déconnexion de cette borne.
+- **Edit** ou **Network** : modifie le profil après déconnexion de cette borne.
   Changer l'IP conserve les identifiants. Les opérations en cours sont protégées.
-- **Supprimer** : supprime un profil déconnecté après confirmation.
+- **Delete** : supprime un profil déconnecté après confirmation.
 - Le bouton **Disconnect** existant déconnecte seulement la borne affichée.
   **Exit** ferme l'application, comme avant.
 
 Il n'y a ni panneau latéral, ni rangée d'onglets, ni bandeau de cible supplémentaire.
-Le bandeau « Mes bornes » est intégré juste sous les logos et le nom de
-l’application. La liste, Connecter, Ajouter, Modifier et Supprimer sont regroupés
-à gauche dans une ligne compacte, séparée des panneaux par un trait discret.
+Le cadre compact « Machines » est intégré juste sous les logos et le nom de
+l’application. La liste occupe l’espace disponible ; les boutons Connect, Add,
+Edit et Delete restent alignés. Une bordure discrète délimite ce bloc sans grand titre.
+La fenêtre Add / Edit machine regroupe ses champs dans un cadre Connection settings
+et conserve Save / Close dans une barre fixe. Tous les nouveaux libellés et messages
+sont en anglais, comme le reste de RBM ; les noms personnels des bornes sont conservés.
 
 La présentation reprend la maquette validée : connexion sur une ligne avec des
 boutons de taille normale, carte Test Configuration indépendante, champs P/Q et
@@ -40,7 +43,7 @@ les menus Tools, Energy, Network, Terminal et Tests.
 
 Le simulateur reste dans **Tools → Start local simulator and connect** et
 **Tools → Connect to local simulator**, avec les mêmes commandes que précédemment.
-Si aucun profil n'est enregistré, une **Session courante** temporaire permet
+Si aucun profil n'est enregistré, une **Current session** temporaire permet
 notamment d'utiliser le simulateur. Elle n'est pas ajoutée au fichier personnel.
 
 La connexion de `config/config.ini` est importée au premier lancement, si elle

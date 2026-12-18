@@ -23,25 +23,25 @@ class MachineProfile:
 
     def validate(self):
         if not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', self.id):
-            raise ValueError('Identifiant de profil invalide.')
+            raise ValueError('Invalid profile ID.')
         if not self.name.strip() or len(self.name) > 80:
-            raise ValueError('Indiquez un nom de 1 à 80 caractères.')
+            raise ValueError('Enter a name between 1 and 80 characters.')
         if not self.username.strip():
-            raise ValueError('Indiquez un utilisateur SSH.')
+            raise ValueError('Enter an SSH username.')
         try:
             ipaddress.ip_address(self.host)
         except ValueError:
             if not re.fullmatch(r'(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?', self.host):
-                raise ValueError('Adresse IP ou nom de machine invalide.') from None
+                raise ValueError('Invalid IP address or hostname.') from None
             if re.fullmatch(r'[0-9.]+', self.host):
-                raise ValueError('Adresse IP invalide.')
+                raise ValueError('Invalid IP address.')
         if not isinstance(self.port, int) or not 1 <= self.port <= 65535:
-            raise ValueError('Le port doit être compris entre 1 et 65535.')
+            raise ValueError('Port must be between 1 and 65535.')
         for value in (self.name, self.host, self.username, self.password):
             if any(character in value for character in ('\x00', '\r', '\n')):
-                raise ValueError('Les champs doivent tenir sur une seule ligne.')
+                raise ValueError('Fields must fit on a single line.')
         if self.password != self.password.strip():
-            raise ValueError('Les espaces au début ou à la fin du mot de passe ne sont pas pris en charge par le format INI.')
+            raise ValueError('Leading or trailing password spaces are not supported by the INI format.')
         return self
 
     @classmethod
@@ -108,16 +108,16 @@ class ProfileStore:
             profiles = []
             for section in parser.sections():
                 if not section.startswith('machine:'):
-                    raise ValueError('Section de profil inconnue.')
+                    raise ValueError('Unknown profile section.')
                 values = parser[section]
                 profiles.append(MachineProfile(
                     id=section[8:], name=values['name'], host=values['host'],
                     username=values.get('username', 'root'), password=values.get('password', ''),
                     port=values.getint('port', 22)).validate())
             if len({p.name.casefold() for p in profiles}) != len(profiles):
-                raise ValueError('Noms de bornes en double.')
+                raise ValueError('Duplicate machine names.')
         except (ValueError, KeyError, configparser.Error, UnicodeError):
-            raise ValueError('Le fichier machines.ini est invalide. Il a été conservé ; corrigez-le ou restaurez machines.ini.bak.') from None
+            raise ValueError('The machines.ini file is invalid. It has been preserved; fix it or restore machines.ini.bak.') from None
         self._loaded_bytes = raw
         return profiles
 
@@ -131,10 +131,10 @@ class ProfileStore:
         for profile in profiles:
             profile.validate()
         if len({p.id for p in profiles}) != len(profiles) or len({p.name.casefold() for p in profiles}) != len(profiles):
-            raise ValueError('Chaque borne doit avoir un nom et un identifiant uniques.')
+            raise ValueError('Each machine must have a unique name and ID.')
         current = self.path.read_bytes() if self.path.exists() else None
         if current != self._loaded_bytes:
-            raise ValueError('machines.ini a été modifié ailleurs. Redémarrez RBM pour recharger les profils.')
+            raise ValueError('machines.ini was changed elsewhere. Restart RBM to reload the profiles.')
         parser = configparser.ConfigParser(interpolation=None)
         for profile in profiles:
             parser['machine:' + profile.id] = dict(name=profile.name, host=profile.host,

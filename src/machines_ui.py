@@ -153,7 +153,7 @@ class MachinesWorkspace:
         center_window(None, self.root, int(self.root.winfo_screenwidth() * .95), int(self.root.winfo_screenheight() * .96))
         ssh = config['SSH']
         self.current_profile = MachineProfile(
-            id='session_' + uuid.uuid4().hex, name='Session courante', host=ssh.get('host', ''),
+            id='session_' + uuid.uuid4().hex, name='Current session', host=ssh.get('host', ''),
             username=ssh.get('username', 'root'), password=ssh.get('password', ''),
             port=ssh.getint('port', 22))
         self.sessions = {}
@@ -171,14 +171,14 @@ class MachinesWorkspace:
             if not self.store.path.exists():
                 ssh = config['SSH']
                 if ssh.get('host', '').strip():
-                    profile = MachineProfile.new(name='Borne actuelle', host=ssh['host'].strip(),
+                    profile = MachineProfile.new(name='Current machine', host=ssh['host'].strip(),
                         username=ssh.get('username', 'root'), password=ssh.get('password', ''),
                         port=ssh.getint('port', 22))
                     self.store.save([profile])
                     self.profiles = [profile]
         except (OSError, ValueError) as exc:
             self._profile_error = str(exc)
-            self.root.after_idle(lambda: messagebox.showerror('Mes bornes', self._profile_error, parent=self.root))
+            self.root.after_idle(lambda: messagebox.showerror('Machines', self._profile_error, parent=self.root))
         self.refresh_profiles()
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.bind('<Control-f>', self._find, add='+')
@@ -192,26 +192,26 @@ class MachinesWorkspace:
         self.view.columnconfigure(0, weight=1)
         self.view.rowconfigure(0, weight=1)
     def _create_selector(self, parent):
-        row = ttk.Frame(parent, padding=(0, 2))
+        row = ttk.Frame(parent, padding=(10, 6), borderwidth=1, relief='solid')
         row.columnconfigure(0, weight=1)
         selection = ttk.Frame(row)
-        selection.grid(row=0, column=0, sticky='w')
+        selection.grid(row=0, column=0, sticky='ew')
         selection.columnconfigure(1, weight=1)
         family, size, _ = ui_font(parent, 9)
-        ttk.Label(selection, text='Mes bornes', font=(family, size, 'bold')).grid(row=0, column=0, padx=(0, 10))
+        ttk.Label(selection, text='Machines', font=(family, size, 'bold')).grid(row=0, column=0, padx=(0, 10))
         row.profile_combo = ttk.Combobox(selection, state='readonly', width=34)
+        selection.columnconfigure(1, minsize=100)
         row.profile_combo.grid(row=0, column=1, sticky='ew')
         row.profile_combo.bind('<<ComboboxSelected>>', self._selection_changed)
         row.profile_combo.bind('<Return>', self.connect_selected)
-        row.connect_button = ttk.Button(selection, text='Connecter', command=self.connect_selected,
+        row.connect_button = ttk.Button(selection, text='Connect', command=self.connect_selected,
                                        bootstyle='primary', padding=(8, 3))
         row.connect_button.grid(row=0, column=2, padx=(8, 0))
-        ttk.Button(selection, text='+ Ajouter', command=self.add_profile, padding=(8, 3)).grid(row=0, column=3, padx=(8, 0))
-        row.edit_button = ttk.Button(selection, text='Modifier', command=self.edit_selected, padding=(8, 3))
+        ttk.Button(selection, text='+ Add', command=self.add_profile, padding=(8, 3)).grid(row=0, column=3, padx=(8, 0))
+        row.edit_button = ttk.Button(selection, text='Edit', command=self.edit_selected, bootstyle='secondary-outline', padding=(8, 3))
         row.edit_button.grid(row=0, column=4, padx=(6, 0))
-        row.delete_button = ttk.Button(selection, text='Supprimer', command=self.delete_selected, padding=(8, 3))
+        row.delete_button = ttk.Button(selection, text='Delete', command=self.delete_selected, bootstyle='secondary-outline', padding=(8, 3))
         row.delete_button.grid(row=0, column=5, padx=(6, 0))
-        ttk.Separator(row).grid(row=1, column=0, sticky='ew', pady=(2, 0))
         self.selector_rows.append(row)
         def removed(event):
             if event.widget is row and row in self.selector_rows:
@@ -230,7 +230,7 @@ class MachinesWorkspace:
         def fit():
             row._fit_pending = None
             if row.winfo_exists():
-                height = max(child.winfo_reqheight() for child in row.winfo_children()) + 8
+                height = max(child.winfo_reqheight() for child in row.winfo_children()) + 16
                 row.configure(width=max(250, pane.winfo_width() - 40), height=height)
         def request_fit(_event=None):
             if row._fit_pending is None:
@@ -301,11 +301,11 @@ class MachinesWorkspace:
             session = self.sessions.get(profile.id)
             if session:
                 app = session['app']
-                state = 'Simulation' if app._simulation_mode else ('Connectée' if app.connected else 'Déconnectée')
+                state = 'Simulation' if app._simulation_mode else ('Connected' if app.connected else 'Disconnected')
                 host, port = app.host, app.port
             else:
-                host, port, state = profile.host, profile.port, 'Déconnectée'
-            endpoint = f'{host}:{port}' if host else 'Non configurée'
+                host, port, state = profile.host, profile.port, 'Disconnected'
+            endpoint = f'{host}:{port}' if host else 'Not configured'
             labels.append(f'{profile.name} — {endpoint} · {state}')
         state = 'normal' if self.selected() else 'disabled'
         for row in self.selector_rows:
@@ -314,7 +314,7 @@ class MachinesWorkspace:
             if self._selected_profile_id:
                 row.profile_combo.current(identifiers.index(self._selected_profile_id))
             else:
-                row.profile_combo.set('Ajouter une borne')
+                row.profile_combo.set('Add machine')
             row.connect_button.configure(state=state)
             row.edit_button.configure(state=state)
             row.delete_button.configure(state='normal' if self.selected() and self.selected().id != self.current_profile.id else 'disabled')
@@ -337,19 +337,19 @@ class MachinesWorkspace:
 
     def _save(self, profiles):
         if self._profile_error:
-            messagebox.showerror('Mes bornes', self._profile_error, parent=self.root)
+            messagebox.showerror('Machines', self._profile_error, parent=self.root)
             return False
         profiles = list(profiles)
         updated = {p.id: p for p in profiles}
         affected = [identifier for identifier, session in self.sessions.items()
                     if identifier != self.current_profile.id and updated.get(identifier) != session['profile']]
         if any(not self._editable_session(identifier) for identifier in affected):
-            messagebox.showinfo('Mes bornes', 'Déconnectez la borne et terminez ses opérations avant de modifier ou supprimer son profil.', parent=self.root)
+            messagebox.showinfo('Machines', 'Disconnect the machine and finish its operations before editing or deleting its profile.', parent=self.root)
             return False
         try:
             self.store.save(profiles)
         except (OSError, ValueError) as exc:
-            messagebox.showerror('Enregistrement impossible', str(exc), parent=self.root)
+            messagebox.showerror('Unable to save', str(exc), parent=self.root)
             return False
         for identifier in affected:
             self._dispose_session(identifier)
@@ -368,11 +368,11 @@ class MachinesWorkspace:
     def _edit(self, profile):
         adding = profile is None or profile.id == self.current_profile.id
         if not adding and not self._editable_session(profile.id):
-            messagebox.showinfo('Mes bornes', 'Déconnectez cette borne et terminez ses opérations avant de modifier son profil.', parent=self.root)
+            messagebox.showinfo('Machines', 'Disconnect this machine and finish its operations before editing its profile.', parent=self.root)
             return
         win = tk.Toplevel(self.root)
         win.withdraw()
-        win.title('Modifier une borne' if profile else 'Ajouter une borne')
+        win.title('Edit machine' if profile else 'Add machine')
         apply_window_icon(win)
         win.transient(self.root)
         shell = ttk.Frame(win, padding=12)
@@ -381,13 +381,14 @@ class MachinesWorkspace:
         shell.rowconfigure(0, weight=1)
         scroll = ScrollableFrame(shell, horizontal=False)
         scroll.grid(row=0, column=0, sticky='nsew')
-        frame = scroll.content
+        frame = ttk.Labelframe(scroll.content, text='Connection settings', padding=10)
+        frame.pack(fill='both', expand=True)
         frame.columnconfigure(1, weight=1)
         win._rbm_profile_form = frame
         win._rbm_profile_scroll = scroll
         values = {}
         initial = dict(name='', host='', port='22', username='root', password='') if not profile else dict(name=profile.name, host=profile.host, port=str(profile.port), username=profile.username, password=profile.password)
-        labels = dict(name='Nom', host='Adresse IP / nom', port='Port', username='Utilisateur', password='Mot de passe')
+        labels = dict(name='Name', host='IP address / hostname', port='Port', username='Username', password='Password')
         for row, key in enumerate(initial):
             ttk.Label(frame, text=labels[key]).grid(row=row, column=0, sticky='w', padx=(0, 10), pady=4)
             values[key] = tk.StringVar(master=win, value=initial[key])
@@ -395,7 +396,7 @@ class MachinesWorkspace:
             entry.grid(row=row, column=1, sticky='ew', pady=4)
             if key == 'name':
                 entry.focus_set()
-        hint = ttk.Label(frame, text='Changer l’IP conserve les autres paramètres.', wraplength=420)
+        hint = ttk.Label(frame, text='Changing the IP keeps the other settings.', wraplength=420)
         hint.grid(row=5, column=0, columnspan=2, sticky='w', pady=8)
         frame.bind('<Configure>', lambda event: hint.configure(wraplength=max(180, event.width - 4)), add='+')
         def save():
@@ -406,7 +407,7 @@ class MachinesWorkspace:
                     fields[key] = fields[key].strip()
                 changed = MachineProfile.new(**fields) if adding else replace(profile, **fields).validate()
             except ValueError:
-                messagebox.showerror('Profil invalide', 'Vérifiez le nom, l’adresse, le port (1–65535) et l’utilisateur. Chaque champ doit tenir sur une seule ligne.', parent=win)
+                messagebox.showerror('Invalid profile', 'Check the name, address, port (1–65535) and username. Each field must fit on a single line.', parent=win)
                 return
             updated = self.profiles + [changed] if adding else [changed if p.id == changed.id else p for p in self.profiles]
             if self._save(updated):
@@ -416,8 +417,8 @@ class MachinesWorkspace:
         actions = ttk.Frame(shell)
         actions.grid(row=2, column=0, sticky='e', pady=(8, 0))
         win._rbm_profile_actions = actions
-        ttk.Button(actions, text='Fermer', command=win.destroy, padding=(8, 3)).pack(side='left', padx=(0, 6))
-        ttk.Button(actions, text='Enregistrer', command=save, bootstyle='primary', padding=(8, 3)).pack(side='left')
+        ttk.Button(actions, text='Close', command=win.destroy, padding=(8, 3)).pack(side='left', padx=(0, 6))
+        ttk.Button(actions, text='Save', command=save, bootstyle='primary', padding=(8, 3)).pack(side='left')
         win.update_idletasks()
         width = max(490, frame.winfo_reqwidth() + 48, actions.winfo_reqwidth() + 32)
         height = frame.winfo_reqheight() + actions.winfo_reqheight() + 48
@@ -434,9 +435,9 @@ class MachinesWorkspace:
         if not profile or profile.id == self.current_profile.id:
             return
         if not self._editable_session(profile.id):
-            messagebox.showinfo('Mes bornes', 'Déconnectez cette borne et terminez ses opérations avant de supprimer son profil.', parent=self.root)
+            messagebox.showinfo('Machines', 'Disconnect this machine and finish its operations before deleting its profile.', parent=self.root)
             return
-        if messagebox.askyesno('Supprimer', f'Supprimer le profil « {profile.name} » ?', parent=self.root):
+        if messagebox.askyesno('Delete', f'Delete the profile “{profile.name}”?', parent=self.root):
             self._save([p for p in self.profiles if p.id != profile.id])
 
     def connect_selected(self, _event=None):
@@ -477,7 +478,7 @@ class MachinesWorkspace:
             pane.destroy()
             tab.destroy()
             self._building_session = False
-            messagebox.showerror('Ouverture impossible', 'Impossible d’ouvrir cette session. Vérifiez la configuration et les outils SSH.', parent=self.root)
+            messagebox.showerror('Unable to open session', 'Unable to open this session. Check the configuration and SSH tools.', parent=self.root)
             return
         self._building_session = False
         self.sessions[profile.id] = dict(app=app, tab=tab, pane=pane, profile=profile)
@@ -537,7 +538,7 @@ class MachinesWorkspace:
         if not session:
             return True
         if self._busy(session['app']):
-            messagebox.showinfo('Session occupée', 'Terminez la commande, le transfert ou la séquence avant de fermer cette session.', parent=self.root)
+            messagebox.showinfo('Session busy', 'Finish the command, transfer or sequence before closing this session.', parent=self.root)
             return False
         self._dispose_session(identifier)
         if identifier == self._selected_profile_id and self.sessions:
@@ -558,7 +559,7 @@ class MachinesWorkspace:
 
     def close(self):
         if any(self._busy(s['app']) for s in self.sessions.values()):
-            messagebox.showinfo('Session occupée', 'Terminez les opérations et les séquences avant de fermer RBM.', parent=self.root)
+            messagebox.showinfo('Session busy', 'Finish operations and sequences before closing RBM.', parent=self.root)
             return
         self._closing = True
         if self._timer:
