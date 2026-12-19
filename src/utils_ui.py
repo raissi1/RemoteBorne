@@ -186,10 +186,29 @@ def screen_work_area(win):
             import ctypes
             from ctypes import wintypes
 
+            class MonitorInfo(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+            # Session parents can be embedded Frames rather than native HWNDs.
+            x, y = win.winfo_rootx(), win.winfo_rooty()
+            rect = wintypes.RECT(x, y, x + max(1, win.winfo_width()),
+                                y + max(1, win.winfo_height()))
+            user32 = ctypes.windll.user32
+            user32.MonitorFromRect.argtypes = [ctypes.POINTER(wintypes.RECT), wintypes.DWORD]
+            user32.MonitorFromRect.restype = wintypes.HANDLE
+            user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MonitorInfo)]
+            user32.GetMonitorInfoW.restype = wintypes.BOOL
+            monitor = user32.MonitorFromRect(ctypes.byref(rect), 2)
+            info = MonitorInfo()
+            info.cbSize = ctypes.sizeof(info)
+            if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                area = info.rcWork
+                return area.left, area.top, area.right, area.bottom
             rect = wintypes.RECT()
             if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0):
                 return rect.left, rect.top, rect.right, rect.bottom
-        except (AttributeError, OSError):
+        except (AttributeError, OSError, tk.TclError):
             pass
     return 0, 0, win.winfo_screenwidth(), max(200, win.winfo_screenheight() - 60)
 
@@ -201,7 +220,7 @@ def center_window(parent, win, width=900, height=600):
         theme_native_widget(win)
         win._rbm_surface_themed = True
     win.update_idletasks()
-    left, top, right, bottom = screen_work_area(win)
+    left, top, right, bottom = screen_work_area(parent if parent is not None else win)
     decoration_height = 0
     try:
         position = re.search(r"([+-]\d+)([+-]\d+)$", win.geometry())

@@ -72,6 +72,10 @@ pas des profils réels. Le fichier copié est vérifié avant de remplacer la ve
 Le script privilégie `.venv-build` et installe les dépendances manquantes.
 Lancer ` .\build_rbm.ps1` suffit lorsque Python 3.12 est installé.
 
+Les fenêtres secondaires sont centrées sur le moniteur de leur fenêtre parente.
+La zone utile de cet écran tient compte de la barre des tâches et des écrans
+placés à gauche ou au-dessus du principal. Le positionnement est recalculé à l’ouverture.
+
 ## Isolation des sessions
 
 Chaque session possède son instance RBM, sa configuration en mémoire, son SSHManager,
