@@ -99,7 +99,10 @@ ou occupée reste protégée contre la modification. Le bouton **Discover device
 est également présent dans Add / Edit machine, et Discover dans Network Configuration.
 Le nouveau module `zeroconf` est inclus par le build portable.
 
-**Network → Connection diagnostic** vérifie le port TCP puis la bannière SSH sans
+**Network → Connection diagnostic** : cliquer sur **Run diagnostic** dans la barre
+fixe du bas pour lancer le test. Les boutons de diagnostic et de découverte restent
+visibles au redimensionnement et au zoom élevé ; les résultats peuvent défiler.
+Le diagnostic vérifie le port TCP puis la bannière SSH sans
 modifier SSHManager, ses reconnexions ou la session active. L'authentification est
 facultative : cocher **Check SSH login with saved credentials** pour une seule
 tentative avec les identifiants du profil. Aucune clé serveur inconnue n'est acceptée

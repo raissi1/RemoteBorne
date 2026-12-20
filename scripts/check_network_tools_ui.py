@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline GUI checks: discovery selection, cancellation, credentials and review."""
+import argparse
 import configparser
 from pathlib import Path
 import sys
@@ -27,15 +28,42 @@ def button(window, caption):
     return next(child for child in descendants(window) if child.winfo_class() == 'TButton' and child.cget('text') == caption)
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument('--scale', type=float, default=1.3333)
+args = parser.parse_args()
+
 cfg = configparser.ConfigParser(interpolation=None)
 cfg.read(ROOT / 'config/config.example.ini'); cfg['SSH']['host'] = ''
 errors = []
 with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.SSHManager.start'), patch('src.RemoteBorneManager.SSHManager.force_reconnect'), patch('src.utils_ui.screen_work_area', return_value=(0, 0, 1024, 700)):
-    workspace = MachinesWorkspace(cfg, Path(directory) / 'machines.ini', RemoteBorneApp)
+    window = ttk.Window(themename='flatly')
+    window.tk.call('tk', 'scaling', args.scale)
+    with patch('src.machines_ui.ttk.Window', return_value=window):
+        workspace = MachinesWorkspace(cfg, Path(directory) / 'machines.ini', RemoteBorneApp)
     root = workspace.root
     root.report_callback_exception = lambda *args: errors.append(args)
     def settle(delay=150):
         root.after(delay, root.quit); root.mainloop()
+    def assert_visible(control, dialog):
+        assert control.winfo_ismapped(), str(control)
+        left, top = control.winfo_rootx(), control.winfo_rooty()
+        right, bottom = left + control.winfo_width(), top + control.winfo_height()
+        ancestor = control.master
+        while ancestor is not None:
+            assert left >= ancestor.winfo_rootx() and top >= ancestor.winfo_rooty(), str(control)
+            assert right <= ancestor.winfo_rootx() + ancestor.winfo_width() + 1, str(control)
+            assert bottom <= ancestor.winfo_rooty() + ancestor.winfo_height() + 1, str(control)
+            if ancestor is dialog:
+                break
+            ancestor = ancestor.master
+    def audit_actions(dialog, captions):
+        original = dialog.geometry()
+        for geometry in (original, f'{dialog.winfo_width()}x300'):
+            dialog.geometry(geometry); settle()
+            for caption in captions:
+                assert_visible(button(dialog, caption), dialog)
+        dialog.geometry(original); settle()
+
     for theme in ('flatly', 'darkly'):
         workspace.active_session()['app']._apply_theme(theme)
         workspace.add_profile(); settle()
@@ -46,6 +74,7 @@ with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.S
             button(editor, 'Discover devices…').invoke(); settle(350)
             discovery = next(child for child in editor.winfo_children() if isinstance(child, tk.Toplevel))
             tree = next(child for child in descendants(discovery) if child.winfo_class() == 'Treeview')
+            audit_actions(discovery, ('Refresh', 'Use this IP', 'Close'))
             tree.selection_set(tree.get_children()[0]); settle()
             button(discovery, 'Use this IP').invoke(); settle()
         assert entries[1].get() == '192.168.1.70'
@@ -62,11 +91,19 @@ with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.S
             return ['TCP reachable.', 'Login tested.' if selected_login else 'Login not requested.']
         with patch('src.network_tools_ui.check_connection', side_effect=fake_check):
             diagnostic = open_diagnostic(root, '192.168.1.70', 22, login)
+            audit_actions(diagnostic.win, ('Run diagnostic', 'Close'))
             button(diagnostic.win, 'Run diagnostic').invoke(); settle(350)
             login.assert_not_called()
             check = next(child for child in descendants(diagnostic.win) if child.winfo_class() == 'TCheckbutton')
             check.invoke(); button(diagnostic.win, 'Run diagnostic').invoke(); settle(350)
             login.assert_called_once()
+            text = next(child for child in descendants(diagnostic.win) if child.winfo_class() == 'Text')
+            assert 'Login tested.' in text.get('1.0', 'end')
+            audit_actions(diagnostic.win, ('Run diagnostic', 'Close'))
+            with patch('src.network_tools_ui.check_connection', side_effect=OSError('test')):
+                button(diagnostic.win, 'Run diagnostic').invoke(); settle(350)
+                assert 'Operation failed.' in text.get('1.0', 'end')
+                audit_actions(diagnostic.win, ('Run diagnostic', 'Close'))
             diagnostic.close(); settle()
         cancelled = threading.Event()
         def wait_cancel(event):

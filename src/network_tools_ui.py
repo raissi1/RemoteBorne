@@ -2,7 +2,7 @@
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
 try:
     from .network_discovery import discover_devices, check_connection
     from .utils_ui import center_window, theme_native_widget
@@ -27,8 +27,15 @@ class TaskDialog:
         self.body = ttk.Frame(self.win, padding=10)
         self.body.pack(fill='both', expand=True)
         self.status = tk.StringVar(master=self.win, value='Ready.')
-        ttk.Label(self.footer, textvariable=self.status, wraplength=430).pack(side='left')
-        ttk.Button(self.footer, text='Close', command=self.close).pack(side='right')
+        self.footer.columnconfigure(0, weight=1)
+        status_label = ttk.Label(self.footer, textvariable=self.status, wraplength=430)
+        status_label.grid(row=0, column=0, sticky='ew', pady=(0, 6))
+        self.actions = ttk.Frame(self.footer)
+        self.actions.grid(row=1, column=0, sticky='ew')
+        self.close_button = ttk.Button(self.actions, text='Close', command=self.close)
+        self.close_button.pack(side='right')
+        self.footer.bind('<Configure>', lambda event: status_label.configure(
+            wraplength=max(180, event.width - 20)), add='+')
         self.win.protocol('WM_DELETE_WINDOW', self.close)
         self.win.bind('<Escape>', lambda event: self.close())
         self.win.bind('<Destroy>', self._destroyed, add='+')
@@ -37,6 +44,7 @@ class TaskDialog:
         self.win.deiconify()
         self.win.lift()
         self.win.grab_set()
+        self.win.minsize(min(width, 420), min(height, 260))
     def start(self, action, done):
         if self.running:
             return
@@ -94,7 +102,7 @@ def open_discovery(parent, on_use):
     scrollbar = frame.winfo_children()[-1]; tree.configure(yscrollcommand=scrollbar.set)
     horizontal = ttk.Scrollbar(frame, orient='horizontal', command=tree.xview)
     horizontal.grid(row=1, column=0, sticky='ew'); tree.configure(xscrollcommand=horizontal.set)
-    actions = ttk.Frame(dialog.body); actions.pack(fill='x', pady=(8, 0))
+    actions = dialog.actions
     def refresh():
         if dialog.running:
             return
@@ -115,7 +123,7 @@ def open_discovery(parent, on_use):
         dialog.close()
         on_use(address)
     refresh_button = ttk.Button(actions, text='Refresh', command=refresh); refresh_button.pack(side='left')
-    use_button = ttk.Button(actions, text='Use this IP', command=use, state='disabled'); use_button.pack(side='right')
+    use_button = ttk.Button(actions, text='Use this IP', command=use, state='disabled'); use_button.pack(side='right', padx=(0, 8))
     tree.bind('<<TreeviewSelect>>', lambda event: use_button.configure(state='normal' if tree.selection() and not dialog.running else 'disabled'))
     dialog.show(); refresh()
     dialog.tree = tree
@@ -126,9 +134,20 @@ def open_diagnostic(parent, host, port, login=None):
     dialog = TaskDialog(parent, 'Connection diagnostic')
     ttk.Label(dialog.body, text=f'Target: {host}:{port}', wraplength=650).pack(fill='x')
     authenticate = tk.BooleanVar(master=dialog.win, value=False)
-    ttk.Checkbutton(dialog.body, text='Check SSH login with saved credentials (one attempt)', variable=authenticate).pack(anchor='w', pady=8)
-    text = tk.Text(dialog.body, height=9, wrap='word', state='disabled')
-    theme_native_widget(text); text.pack(fill='both', expand=True)
+    ttk.Checkbutton(dialog.body, text='Test SSH login with saved credentials', variable=authenticate).pack(anchor='w', pady=8)
+    ttk.Label(dialog.body, text='Login is optional and uses one attempt. Click Run diagnostic to start.',
+              wraplength=650).pack(fill='x', pady=(0, 8))
+    results = ttk.Frame(dialog.body)
+    results.pack(fill='both', expand=True)
+    results.rowconfigure(0, weight=1); results.columnconfigure(0, weight=1)
+    text = tk.Text(results, height=6, wrap='word', state='disabled')
+    theme_native_widget(text); text.grid(row=0, column=0, sticky='nsew')
+    scrollbar = ttk.Scrollbar(results, orient='vertical', command=text.yview)
+    scrollbar.grid(row=0, column=1, sticky='ns')
+    text.configure(yscrollcommand=scrollbar.set)
+    text.configure(state='normal')
+    text.insert('1.0', 'No diagnostic has run yet. Click Run diagnostic below.')
+    text.configure(state='disabled')
     def run():
         if dialog.running:
             return
@@ -136,11 +155,11 @@ def open_diagnostic(parent, host, port, login=None):
         run_button.configure(state='disabled')
         def done(lines):
             run_button.configure(state='normal')
-            if lines is not None:
-                text.configure(state='normal'); text.delete('1.0', 'end')
-                text.insert('end', '\n\n'.join(lines)); text.configure(state='disabled')
+            text.configure(state='normal'); text.delete('1.0', 'end')
+            text.insert('end', '\n\n'.join(lines) if lines is not None else dialog.status.get())
+            text.configure(state='disabled')
         dialog.start(lambda: check_connection(host, port, dialog.cancel, selected_login), done)
-    run_button = ttk.Button(dialog.body, text='Run diagnostic', command=run)
-    run_button.pack(anchor='e', pady=(8, 0))
+    run_button = ttk.Button(dialog.actions, text='Run diagnostic', command=run)
+    run_button.pack(side='right', padx=(0, 8))
     dialog.show(720, 410)
     return dialog
