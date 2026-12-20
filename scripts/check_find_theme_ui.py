@@ -99,12 +99,31 @@ with tempfile.TemporaryDirectory() as directory:
              patch('src.RemoteBorneManager.messagebox.askyesno', return_value=True), \
              patch('src.RemoteBorneManager.simpledialog.askstring', return_value='copy.properties'), \
              patch('src.RemoteBorneManager.threading.Thread', side_effect=lambda target, **kw: Mock(start=target)):
-            button(editor, 'Save').invoke()
+            def review_window():
+                return next(w for w in editor.winfo_children() if isinstance(w, tk.Toplevel) and w.winfo_exists())
+            text.insert('end', 'pending=4\n')
+            button(editor, 'Save').invoke(); r.update()
+            button(review_window(), 'Close').invoke(); r.update()
+            upload.assert_not_called()
+            assert local.read_text(encoding='utf-8') == content
+            text.delete('1.0', 'end'); text.insert('1.0', content)
+            button(editor, 'Save').invoke(); r.update()
+            button(review_window(), 'Upload with backup').invoke()
+            # A failed backup must never reach SCP or leave the session busy.
+            with patch.object(app, '_popup_error'):
+                app.ssh_queue.execute.call_args.kwargs['callback']({'success': False})
+            upload.assert_not_called()
+            assert not app._file_transfer_active
+            button(editor, 'Save').invoke(); r.update()
+            button(review_window(), 'Upload with backup').invoke()
+            app.ssh_queue.execute.call_args.kwargs['callback']({'success': True})
             r.update()
             assert upload.call_args.args[:2] == (str(local), '/grid/test.properties')
             assert local.read_text(encoding='utf-8') == content
-            button(editor, 'Save As').invoke()
+            button(editor, 'Save As').invoke(); r.update()
+            button(review_window(), 'Upload with backup').invoke()
             app.ssh_queue.execute.call_args.kwargs['callback']({'success': False})
+            app.ssh_queue.execute.call_args.kwargs['callback']({'success': True})
             r.update()
             assert upload.call_args.args[:2] == (str(local), '/grid/copy.properties')
         app._close_editor_window()

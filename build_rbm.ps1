@@ -27,7 +27,7 @@ Write-Host "Python: $python"
 if ($LASTEXITCODE -ne 0) {
     throw "Use Python 3.10-3.14 (recommended: 3.12) in .venv. This Python version is unsupported for this build."
 }
-& $python -c "import PyInstaller, ttkbootstrap, reportlab, paramiko"
+& $python -c "import PyInstaller, ttkbootstrap, reportlab, paramiko, zeroconf"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Installing build dependencies..." -ForegroundColor Cyan
     & $python -m pip install -r (Join-Path $root "requirements.txt")
@@ -44,7 +44,7 @@ $distStage = Join-Path $distRoot ".rbm-staging"
 if (Test-Path $distStage) { Remove-Item $distStage -Recurse -Force }
 $distApp = Join-Path $distStage "RBM"
 
-& $python -m PyInstaller --clean --noconfirm --paths=src --distpath $distStage --name RBM --noconsole --icon=BorneCommander.ico --add-data "BorneCommander.ico;." --add-data "tools\simulator\rbm_local_evse_simulator.py;tools\simulator" --collect-all ttkbootstrap --collect-all reportlab --collect-all paramiko --hidden-import=PIL._tkinter_finder --hidden-import=machines_ui --hidden-import=machine_profiles --hidden-import=runtime_paths --hidden-import=diagnostic_capture --hidden-import=debug_logs --hidden-import=energy_manager --hidden-import=gridcodes_migrator --hidden-import=gridcodes_migration_ui --hidden-import=network_config --hidden-import=plink_backend --hidden-import=setpoint_validation --hidden-import=ssh_manager --hidden-import=test_sequence src/RemoteBorneManager.py
+& $python -m PyInstaller --clean --noconfirm --paths=src --distpath $distStage --name RBM --noconsole --icon=BorneCommander.ico --add-data "BorneCommander.ico;." --add-data "tools\simulator\rbm_local_evse_simulator.py;tools\simulator" --collect-all ttkbootstrap --collect-all reportlab --collect-all paramiko --collect-all zeroconf --hidden-import=network_discovery --hidden-import=network_tools_ui --hidden-import=file_review --hidden-import=PIL._tkinter_finder --hidden-import=machines_ui --hidden-import=machine_profiles --hidden-import=runtime_paths --hidden-import=diagnostic_capture --hidden-import=debug_logs --hidden-import=energy_manager --hidden-import=gridcodes_migrator --hidden-import=gridcodes_migration_ui --hidden-import=network_config --hidden-import=plink_backend --hidden-import=setpoint_validation --hidden-import=ssh_manager --hidden-import=test_sequence src/RemoteBorneManager.py
 
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller failed. Build stopped; the previous portable version is unchanged."

@@ -3,3 +3,4 @@ ttkbootstrap>=1.10,<3
 reportlab>=4
 paramiko>=3
 pyinstaller>=6
+zeroconf>=0.132,<1

@@ -376,7 +376,7 @@ class MachinesWorkspace:
         if profile:
             self._edit(profile)
 
-    def _edit(self, profile):
+    def _edit(self, profile, discovered_host=None):
         adding = profile is None or profile.id == self.current_profile.id
         if not adding and not self._editable_session(profile.id):
             messagebox.showinfo('Machines', 'Disconnect this machine and finish its operations before editing its profile.', parent=self.root)
@@ -399,6 +399,8 @@ class MachinesWorkspace:
         win._rbm_profile_scroll = scroll
         values = {}
         initial = dict(name='', host='', port='22', username='root', password='') if not profile else dict(name=profile.name, host=profile.host, port=str(profile.port), username=profile.username, password=profile.password)
+        if discovered_host is not None:
+            initial['host'] = discovered_host
         labels = dict(name='Name', host='IP address / hostname', port='Port', username='Username', password='Password')
         for row, key in enumerate(initial):
             ttk.Label(frame, text=labels[key]).grid(row=row, column=0, sticky='w', padx=(0, 10), pady=4)
@@ -407,8 +409,15 @@ class MachinesWorkspace:
             entry.grid(row=row, column=1, sticky='ew', pady=4)
             if key == 'name':
                 entry.focus_set()
+        def discover():
+            try:
+                from .network_tools_ui import open_discovery
+            except ImportError:
+                from network_tools_ui import open_discovery
+            open_discovery(win, lambda address: values['host'].set(address))
+        ttk.Button(frame, text='Discover devices…', command=discover, padding=(8, 3)).grid(row=5, column=1, sticky='e', pady=(6, 0))
         hint = ttk.Label(frame, text='Changing the IP keeps the other settings.', bootstyle='secondary', wraplength=420)
-        hint.grid(row=5, column=0, columnspan=2, sticky='w', pady=8)
+        hint.grid(row=6, column=0, columnspan=2, sticky='w', pady=8)
         frame.bind('<Configure>', lambda event: hint.configure(wraplength=max(180, event.width - 4)), add='+')
         def save():
             try:
@@ -471,7 +480,7 @@ class MachinesWorkspace:
         tab.grid(row=0, column=0, sticky='nsew')
         pane = SessionPane(tab, self.root, profile.name, self._activate)
         pane.pack(fill='both', expand=True)
-        pane.edit_profile = lambda: self._edit(profile)
+        pane.edit_profile = lambda discovered_host=None: self._edit(profile, discovered_host)
         pane.build_machine_selector = lambda header: self._embed_selector(header, pane)
         try:
             app = self.app_factory(session_config(self.config, profile), root=pane, auto_connect=False)

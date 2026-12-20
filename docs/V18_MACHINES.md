@@ -85,6 +85,43 @@ secondaires. Les thèmes restent communs à l'application, comme dans la V17.1.
 Une déconnexion de borne ne ferme pas les fenêtres de l'autre session.
 Les délais SSH corrigés en V17.1 restent conservés.
 
+## Bonjour et diagnostic de connexion
+
+**Network → Discover devices (Bonjour)** affiche en huit secondes environ les
+services IPv4 annoncés sur le réseau local : nom, adresse, type de service et port.
+Il ne scanne pas de plage IP et ne tente aucune authentification. Sans le type de
+service exact des bornes, la liste inclut aussi d'autres appareils : vérifier le nom
+avant de choisir. Les VLAN, pare-feux ou réseaux Wi-Fi peuvent filtrer le multicast.
+
+**Use this IP** préremplit le formulaire du profil sélectionné. Les identifiants
+et le port SSH restent inchangés ; **Save** reste nécessaire. Une borne connectée
+ou occupée reste protégée contre la modification. Le bouton **Discover devices…**
+est également présent dans Add / Edit machine, et Discover dans Network Configuration.
+Le nouveau module `zeroconf` est inclus par le build portable.
+
+**Network → Connection diagnostic** vérifie le port TCP puis la bannière SSH sans
+modifier SSHManager, ses reconnexions ou la session active. L'authentification est
+facultative : cocher **Check SSH login with saved credentials** pour une seule
+tentative avec les identifiants du profil. Aucune clé serveur inconnue n'est acceptée
+par ce diagnostic. Un délai dépassé ne permet pas de distinguer à lui seul un appareil
+éteint d'un filtrage réseau ; le message propose les éléments à vérifier.
+
+## Comparaison des fichiers édités
+
+Dans l'éditeur, **Compare** ouvre une vue des ajouts/suppressions sans sauvegarde.
+**Save** et **Save As** ouvrent maintenant une revue ; **Close** annule sans écriture
+sur la borne. **Upload with backup** prépare d'abord une copie de tout fichier
+existant sous `<fichier>.rbm-backup-<date UTC>-<identifiant>` à côté de l'original.
+Un échec de cette préparation bloque l'envoi. Le chemin de sauvegarde est journalisé.
+Les copies ne sont pas supprimées automatiquement.
+
+La comparaison Save utilise le contenu chargé dans l'éditeur, pas une nouvelle lecture
+du fichier distant. Save As montre le contenu complet à envoyer ; sa confirmation de
+remplacement reste présente. La sauvegarde distante conserve la version présente au
+moment de l'envoi. Les grosses prévisualisations sont explicitement limitées à
+250 000 caractères / 5 000 lignes ; l'envoi concerne le fichier complet.
+Les boutons Upload de fichiers et l'assistant de migration gardent leur fonctionnement.
+
 ## Mode Idle
 
 La commande est envoyée uniquement dans la file de la borne concernée :
@@ -104,6 +141,8 @@ confirmer un état matériel qui n'a pas été relu.
 ```powershell
 python -B scripts/pre_commit_quality_gate.py
 python -B scripts/check_machines_ui.py
+python -B scripts/check_network_tools_ui.py
+python -B scripts/check_find_theme_ui.py
 ```
 
 Le deuxième contrôle nécessite un affichage. Il ouvre deux instances réelles de
@@ -122,3 +161,8 @@ Captures réelles de l'interface sous Linux, données d'exemple (rendu Windows d
 ![Mes bornes](previews/v18-machines-light.png)
 
 ![Thème sombre](previews/v18-machines-dark.png)
+
+Captures des nouveaux outils (interfaces réelles, résultats réseau simulés pour l'illustration) :
+- [Découverte Bonjour](previews/v18-bonjour.png)
+- [Diagnostic de connexion](previews/v18-connection-diagnostic.png)
+- [Comparaison avant envoi](previews/v18-file-review.png)

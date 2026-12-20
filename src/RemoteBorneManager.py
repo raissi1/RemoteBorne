@@ -786,6 +786,8 @@ class RemoteBorneApp:
         # NETWORK
         net_menu = tk.Menu(menubar, tearoff=0)
         net_menu.add_command(label="Network config", command=self.open_network_config)
+        net_menu.add_command(label="Discover devices (Bonjour)", command=self.open_device_discovery)
+        net_menu.add_command(label="Connection diagnostic", command=self.open_connection_diagnostic)
         menubar.add_cascade(label="Network", menu=net_menu)
 
         # TERMINAL
@@ -4778,6 +4780,13 @@ class RemoteBorneApp:
         except Exception as e:
             self.log(f"[EDIT ERROR] {e}")
 
+        original_content = txt.get("1.0", "end-1c")
+        editor_saving = [False]
+        try:
+            from .file_review import open_review, backup_command
+        except ImportError:
+            from file_review import open_review, backup_command
+
         btn_bar = ttk.Frame(body, padding=(0, 10, 0, 0))
         btn_bar.pack(fill="x", side="bottom", before=editor_frame)
 
@@ -4790,6 +4799,9 @@ class RemoteBorneApp:
             status_bar.configure(text=editor_hint)
 
         def close_editor():
+            if editor_saving[0] and not self._closing:
+                self._popup_warning("Save", "Wait for the file upload to finish.", parent=win)
+                return
             if getattr(self, "_find_dialog", None) and self._find_dialog.winfo_exists():
                 try:
                     self._find_dialog.grab_release()
@@ -4938,8 +4950,11 @@ class RemoteBorneApp:
             dialog.grab_set()
             dialog.after_idle(q_entry.focus_set)
 
-        def _write_local_and_upload(target_remote: str, check_existing: bool = True):
-            content = txt.get("1.0", "end-1c")
+        def _write_local_and_upload(target_remote: str, check_existing: bool = True, content=None):
+            if editor_saving[0] or getattr(self, "_file_transfer_active", False):
+                self._popup_warning("Save", "Wait for the current file transfer to finish.", parent=win)
+                return
+            content = txt.get("1.0", "end-1c") if content is None else content
             content = content.replace("\r\n", "\n").replace("\r", "\n")
             try:
                 with open(tmp_local, "w", encoding="utf-8", newline="\n") as f:
@@ -4955,20 +4970,26 @@ class RemoteBorneApp:
                     self.log(f"[EDIT] Save As -> {target_remote}")
 
                 def upload_worker():
-                    with self._scp_lock:
-                        res2 = self.ssh.scp_put(
-                            tmp_local,
-                            target_remote,
-                            timeout=self.ssh_timeout,
-                        )
+                    try:
+                        with self._scp_lock:
+                            res2 = self.ssh.scp_put(tmp_local, target_remote, timeout=self.ssh_timeout)
+                    except Exception:
+                        res2 = dict(success=False, out='', err='File upload could not complete.')
 
                     def done():
+                        nonlocal original_content
+                        editor_saving[0] = False
+                        self._file_transfer_active = False
+                        if not win.winfo_exists():
+                            return
                         if not res2["success"]:
                             err2 = (res2["err"] or res2["out"] or "").strip()
                             self.log(f"[EDIT ERROR] Save upload failed: {err2}")
                             self._popup_error("Save", f"Upload failed:\n{err2}", parent=win)
                             return
 
+                        if target_remote == remote_path:
+                            original_content = content
                         self.log("[EDIT] Save upload done.")
                         self.refresh_file_list()
 
@@ -4993,6 +5014,28 @@ class RemoteBorneApp:
 
                 threading.Thread(target=upload_worker, daemon=True).start()
 
+            def backup_then_upload():
+                if editor_saving[0] or getattr(self, "_file_transfer_active", False) or not self.connected:
+                    self._popup_warning("Save", "Wait for transfers to finish and ensure this session is connected.", parent=win)
+                    return
+                editor_saving[0] = True
+                self._file_transfer_active = True
+                command, backup_path = backup_command(target_remote)
+                def backed_up(result):
+                    if not result.get('success'):
+                        editor_saving[0] = False
+                        self._file_transfer_active = False
+                        self._popup_error("Save", "Backup preparation failed. No upload was started.", parent=win)
+                        return
+                    self.log(f"[EDIT] Existing file backup location: {backup_path}")
+                    do_upload()
+                if not self.ssh_queue.execute(command, callback=backed_up,
+                        timeout=self.ssh_timeout, auto_retry=False, log_errors=True,
+                        command_type='editor_backup', label='Back up file before save'):
+                    editor_saving[0] = False
+                    self._file_transfer_active = False
+                    self._popup_warning("Save", "Backup could not be queued. No upload was started.", parent=win)
+
             def on_exists_check(res):
                 if res.get("success"):
                     if not messagebox.askyesno(
@@ -5001,10 +5044,10 @@ class RemoteBorneApp:
                         parent=win,
                     ):
                         return
-                do_upload()
+                backup_then_upload()
 
             if not check_existing:
-                do_upload()
+                backup_then_upload()
                 return
 
             self.ssh_queue.execute(
@@ -5018,14 +5061,15 @@ class RemoteBorneApp:
                 label="Check remote file",
             )
 
-        def save_direct():
-            if not messagebox.askyesno(
-                "Save",
-                "Do you want to save the updates made to this file?",
-                parent=win,
-            ):
+        def review_upload(target_remote, check_existing):
+            if editor_saving[0]:
                 return
-            _write_local_and_upload(remote_path, check_existing=False)
+            content = txt.get("1.0", "end-1c").replace("\r\n", "\n").replace("\r", "\n")
+            return open_review(win, target_remote, original_content if target_remote == remote_path else '', content,
+                lambda: _write_local_and_upload(target_remote, check_existing, content))
+
+        def save_direct():
+            return review_upload(remote_path, False)
 
         def save_and_upload():
             user_name = simpledialog.askstring(
@@ -5046,12 +5090,14 @@ class RemoteBorneApp:
                 target_remote = user_name
             else:
                 target_remote = self._join_remote(posixpath.dirname(remote_path), user_name)
-            _write_local_and_upload(target_remote)
+            review_upload(target_remote, True)
 
         # Compat safety: older UI variants may still reference save_as_upload
         # during local merges/conflicts. Keep alias to avoid runtime NameError.
         save_as_upload = save_and_upload
 
+        ttk.Button(btn_bar, text="Compare", command=lambda: open_review(
+            win, remote_path, original_content, txt.get("1.0", "end-1c"))).pack(side="left", padx=5, pady=5)
         ttk.Button(btn_bar, text="Find", command=open_find_dialog).pack(
             side="left", padx=5, pady=5
         )
@@ -6724,9 +6770,29 @@ class RemoteBorneApp:
             prefill_command(initial_command)
 
     
-    def open_network_config(self):
+    def open_device_discovery(self):
+        try:
+            from .network_tools_ui import open_discovery
+        except ImportError:
+            from network_tools_ui import open_discovery
+        return open_discovery(self.root, lambda address: self.open_network_config(discovered_host=address))
+
+    def open_connection_diagnostic(self):
+        try:
+            from .network_tools_ui import open_diagnostic
+        except ImportError:
+            from network_tools_ui import open_diagnostic
+        # A separate backend: no SSHManager reconnect, events or queue changes.
+        original = self.ssh.backend
+        backend = type(original)(self.host, self.user, self.password, self.port,
+                                 plink_path=original.plink_path, pscp_path=original.pscp_path,
+                                 host_key=original.host_key)
+        return open_diagnostic(self.root, self.host, self.port,
+                               lambda: backend.exec('echo connected', timeout=8))
+
+    def open_network_config(self, discovered_host=None):
         if callable(getattr(self.root, "edit_profile", None)):
-            return self.root.edit_profile()
+            return self.root.edit_profile(discovered_host)
         """
         Ouvre la fenêtre Network config (network_config.py) en éditant CONFIG_PATH,
         puis recharge self.config / self.host / self.user / self.port après Save.
@@ -6810,7 +6876,7 @@ class RemoteBorneApp:
                 )
 
         # Appel explicite avec CONFIG_PATH + callback
-        open_network_config(self.root, CONFIG_PATH, on_saved)
+        open_network_config(self.root, CONFIG_PATH, on_saved, discovered_host=discovered_host)
 
     def _restart_application(self):
         try:
