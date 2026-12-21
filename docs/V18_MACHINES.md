@@ -89,9 +89,13 @@ Les délais SSH corrigés en V17.1 restent conservés.
 
 **Network → Discover devices (Bonjour)** affiche en huit secondes environ les
 services IPv4 annoncés sur le réseau local : nom, adresse, type de service et port.
-Il ne scanne pas de plage IP et ne tente aucune authentification. Sans le type de
-service exact des bornes, la liste inclut aussi d'autres appareils : vérifier le nom
-avant de choisir. Les VLAN, pare-feux ou réseaux Wi-Fi peuvent filtrer le multicast.
+Il ne scanne pas de plage IP et ne tente aucune authentification. Le filtre par défaut
+**Charging stations** retient le service `_charging-station._tcp.local.` et les noms
+PBX- observés dans Discovery. Une adresse n'est affichée qu'une fois ; SSH est
+privilégié devant SFTP lorsque les deux sont annoncés. **All services** conserve
+l'accès à tous les appareils. Vérifier le nom avant de choisir : le préfixe PBX est
+un indice de famille, pas une authentification de la borne. SFTP et Charging station
+sont interrogés directement même si l'énumération des types Bonjour est filtrée. Les VLAN, pare-feux ou réseaux Wi-Fi peuvent filtrer le multicast.
 
 **Use this IP** préremplit le formulaire du profil sélectionné. Les identifiants
 et le port SSH restent inchangés ; **Save** reste nécessaire. Une borne connectée

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from src.network_discovery import check_connection, discover_devices
+from src.network_discovery import check_connection, discover_devices, charging_stations, Device
 from src.file_review import backup_command, unified_changes
 
 
@@ -53,6 +53,8 @@ class TestBonjour(unittest.TestCase):
         browser = Mock()
         def browse(client, services, listener):
             self.assertIn('_ssh._tcp.local.', services)
+            self.assertIn('_sftp-ssh._tcp.local.', services)
+            self.assertIn('_charging-station._tcp.local.', services)
             listener.add_service(client, '_ssh._tcp.local.', 'Atelier._ssh._tcp.local.')
             return browser
         module = SimpleNamespace(Zeroconf=Mock(return_value=zc),
@@ -62,6 +64,16 @@ class TestBonjour(unittest.TestCase):
             rows = discover_devices(threading.Event(), duration=0)
         self.assertEqual((rows[0].name, rows[0].address, rows[0].port), ('Atelier', '192.168.1.30', 22))
         zc.close.assert_called_once(); browser.cancel.assert_called_once()
+
+    def test_station_filter_groups_pbxs_and_explicit_service_without_hiding_all_mode(self):
+        rows = [Device('PBX-0007291', '192.168.1.134', '_sftp-ssh._tcp.local.', 22),
+                Device('PBX-0007291', '192.168.1.134', '_ssh._tcp.local.', 22),
+                Device('Other charger', '192.168.1.135', '_charging-station._tcp.local.', 1234),
+                Device('Printer', '192.168.1.10', '_http._tcp.local.', 80)]
+        stations = charging_stations(rows)
+        self.assertEqual({row.address for row in stations}, {'192.168.1.134', '192.168.1.135'})
+        self.assertEqual(next(row.service for row in stations if row.address == '192.168.1.134'), '_ssh._tcp.local.')
+        self.assertEqual(len(rows), 4)
 
     def test_cancel_still_closes_zeroconf(self):
         zc = Mock()

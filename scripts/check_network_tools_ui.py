@@ -70,11 +70,17 @@ with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.S
         editor = next(child for child in root.winfo_children() if isinstance(child, tk.Toplevel))
         entries = [child for child in editor._rbm_profile_form.winfo_children() if child.winfo_class() == 'TEntry']
         entries[0].insert(0, 'Atelier'); entries[4].insert(0, 'secret%password')
-        with patch('src.network_tools_ui.discover_devices', return_value=[Device('Atelier', '192.168.1.70', '_ssh._tcp.local.', 22)]):
+        with patch('src.network_tools_ui.discover_devices', return_value=[Device('PBX-0007291', '192.168.1.70', '_sftp-ssh._tcp.local.', 22), Device('Printer', '192.168.1.10', '_http._tcp.local.', 80)]):
             button(editor, 'Discover devices…').invoke(); settle(350)
             discovery = next(child for child in editor.winfo_children() if isinstance(child, tk.Toplevel))
             tree = next(child for child in descendants(discovery) if child.winfo_class() == 'Treeview')
             audit_actions(discovery, ('Refresh', 'Use this IP', 'Close'))
+            filters = next(child for child in descendants(discovery) if child.winfo_class() == 'TCombobox')
+            assert len(tree.get_children()) == 1
+            filters.current(1); filters.event_generate('<<ComboboxSelected>>'); settle()
+            assert len(tree.get_children()) == 2
+            filters.current(0); filters.event_generate('<<ComboboxSelected>>'); settle()
+            assert len(tree.get_children()) == 1
             tree.selection_set(tree.get_children()[0]); settle()
             button(discovery, 'Use this IP').invoke(); settle()
         assert entries[1].get() == '192.168.1.70'

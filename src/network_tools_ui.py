@@ -4,10 +4,10 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 try:
-    from .network_discovery import discover_devices, check_connection
+    from .network_discovery import discover_devices, check_connection, charging_stations
     from .utils_ui import center_window, theme_native_widget
 except ImportError:
-    from network_discovery import discover_devices, check_connection
+    from network_discovery import discover_devices, check_connection, charging_stations
     from utils_ui import center_window, theme_native_widget
 
 
@@ -91,6 +91,12 @@ class TaskDialog:
 def open_discovery(parent, on_use):
     dialog = TaskDialog(parent, 'Discover devices — Bonjour')
     ttk.Label(dialog.body, text='Advertised devices on the local network. Verify the name and service before choosing an IP.', wraplength=720).pack(fill='x', pady=(0, 8))
+    filters = ttk.Frame(dialog.body)
+    filters.pack(fill='x', pady=(0, 8))
+    ttk.Label(filters, text='Show:').pack(side='left', padx=(0, 8))
+    filter_combo = ttk.Combobox(filters, state='readonly', values=('Charging stations', 'All services'), width=22)
+    filter_combo.current(0); filter_combo.pack(side='left')
+    cached_records = []
     frame = ttk.Frame(dialog.body)
     frame.pack(fill='both', expand=True)
     frame.rowconfigure(0, weight=1); frame.columnconfigure(0, weight=1)
@@ -103,17 +109,32 @@ def open_discovery(parent, on_use):
     horizontal = ttk.Scrollbar(frame, orient='horizontal', command=tree.xview)
     horizontal.grid(row=1, column=0, sticky='ew'); tree.configure(xscrollcommand=horizontal.set)
     actions = dialog.actions
+    def render(_event=None):
+        tree.delete(*tree.get_children())
+        use_button.configure(state='disabled')
+        rows = charging_stations(cached_records) if filter_combo.current() == 0 else cached_records
+        for record in rows:
+            tree.insert('', 'end', values=(record.name, record.address, record.service, record.port))
+        if not cached_records:
+            dialog.status.set('No announcements received. Check the local network and multicast access.')
+        elif filter_combo.current() == 0:
+            dialog.status.set(f'{len(rows)} station(s) found. All services shows {len(cached_records)} service address(es).')
+        else:
+            dialog.status.set(f'{len(rows)} service address(es) found.')
+    filter_combo.bind('<<ComboboxSelected>>', render)
     def refresh():
         if dialog.running:
             return
+        cached_records.clear()
         tree.delete(*tree.get_children())
         refresh_button.configure(state='disabled'); use_button.configure(state='disabled')
+        filter_combo.configure(state='disabled')
         def done(records):
             refresh_button.configure(state='normal')
+            filter_combo.configure(state='readonly')
             if records is not None:
-                for record in records:
-                    tree.insert('', 'end', values=(record.name, record.address, record.service, record.port))
-                dialog.status.set(f'{len(records)} service address(es) found.' if records else 'No announcements received. Check the local network and multicast access.')
+                cached_records.extend(records)
+                render()
         dialog.start(lambda: discover_devices(dialog.cancel), done)
     def use():
         selected = tree.selection()
@@ -127,6 +148,7 @@ def open_discovery(parent, on_use):
     tree.bind('<<TreeviewSelect>>', lambda event: use_button.configure(state='normal' if tree.selection() and not dialog.running else 'disabled'))
     dialog.show(); refresh()
     dialog.tree = tree
+    dialog.filter_combo = filter_combo
     return dialog
 
 

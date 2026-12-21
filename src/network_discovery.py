@@ -15,6 +15,24 @@ class Device:
     hostname: str = ''
 
 
+# These two service types are confirmed by the operator's Discovery screenshots.
+CHARGER_SERVICE = '_charging-station._tcp.local.'
+SFTP_SERVICE = '_sftp-ssh._tcp.local.'
+
+
+def charging_stations(records):
+    """Group service announcements by IPv4; PBX names are a family hint only."""
+    addresses = {row.address for row in records if row.service == CHARGER_SERVICE
+                 or row.name.upper().startswith('PBX-')
+                 or row.hostname.upper().startswith('PBX-')}
+    priority = {'_ssh._tcp.local.': 0, SFTP_SERVICE: 1, CHARGER_SERVICE: 2}
+    chosen = {}
+    for row in sorted(records, key=lambda row: (priority.get(row.service, 3), row.name.casefold())):
+        if row.address in addresses:
+            chosen.setdefault(row.address, row)
+    return sorted(chosen.values(), key=lambda row: (row.name.casefold(), row.address))
+
+
 def discover_devices(cancel, duration=8):
     # Optional at import time: old installs can still start RBM before upgrading.
     from zeroconf import Zeroconf, ZeroconfServiceTypes, ServiceBrowser, IPVersion
@@ -27,7 +45,7 @@ def discover_devices(cancel, duration=8):
         if cancel.is_set():
             return []
         # Include common advertised services when service-type enumeration is filtered.
-        types = sorted(set(sorted(types)[:29]) | {'_ssh._tcp.local.', '_http._tcp.local.', '_https._tcp.local.'})
+        types = sorted(set(sorted(types)[:27]) | {CHARGER_SERVICE, SFTP_SERVICE, '_ssh._tcp.local.', '_http._tcp.local.', '_https._tcp.local.'})
         class Listener:
             def add_service(self, client, type_, name):
                 if cancel.is_set():
