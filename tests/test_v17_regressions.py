@@ -936,7 +936,7 @@ class TestSafetyRegressionGuards(unittest.TestCase):
 
     def test_build_bundles_the_integrated_simulator(self):
         source = (ROOT / "build_rbm.ps1").read_text(encoding="utf-8")
-        self.assertIn('--add-data "tools\\simulator\\rbm_local_evse_simulator.py;tools\\simulator"', source)
+        self.assertIn('--add-data "$simulatorFile;tools\\simulator"', source)
         self.assertIn('$simulatorTarget = Join-Path $distApp "tools\\simulator"', source)
         self.assertIn('Copy-Item (Join-Path $simulatorSource "rbm_local_evse_simulator.py") $simulatorTarget -Force', source)
         self.assertIn('"tools\\simulator\\rbm_local_evse_simulator.py"', source)

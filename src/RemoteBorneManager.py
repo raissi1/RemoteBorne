@@ -25,6 +25,11 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
+# The portable build probes Tk before importing the application or its network tools.
+if __name__ == '__main__' and len(sys.argv) == 3 and sys.argv[1] == '--check-tk-runtime':
+    from tk_runtime import write_check_report
+    raise SystemExit(write_check_report(sys.argv[2]))
+
 
 import math
 import time

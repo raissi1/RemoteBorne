@@ -38,13 +38,22 @@ if ($LASTEXITCODE -ne 0) {
     throw "Quality gate failed. Build stopped; the previous portable version is unchanged."
 }
 
+# Query the actual interpreter rather than guessing Tcl/Tk paths from Python's location.
+$tkJson = & $python (Join-Path $root "src\tk_runtime.py")
+if ($LASTEXITCODE -ne 0) {
+    throw "Python cannot initialize Tcl/Tk. Repair Python 3.12 before building; previous portable version is unchanged."
+}
+$tkRuntime = ($tkJson -join "`n") | ConvertFrom-Json
+
 # Build and verify in staging; preserve the previous portable version on error.
 $finalApp = $distApp
 $distStage = Join-Path $distRoot ".rbm-staging"
 if (Test-Path $distStage) { Remove-Item $distStage -Recurse -Force }
 $distApp = Join-Path $distStage "RBM"
+$iconPath = Join-Path $root "BorneCommander.ico"
+$simulatorFile = Join-Path $root "tools\simulator\rbm_local_evse_simulator.py"
 
-& $python -m PyInstaller --clean --noconfirm --paths=src --distpath $distStage --name RBM --noconsole --icon=BorneCommander.ico --add-data "BorneCommander.ico;." --add-data "tools\simulator\rbm_local_evse_simulator.py;tools\simulator" --collect-all ttkbootstrap --collect-all reportlab --collect-all paramiko --collect-all zeroconf --hidden-import=network_discovery --hidden-import=network_tools_ui --hidden-import=file_review --hidden-import=PIL._tkinter_finder --hidden-import=machines_ui --hidden-import=machine_profiles --hidden-import=runtime_paths --hidden-import=diagnostic_capture --hidden-import=debug_logs --hidden-import=energy_manager --hidden-import=gridcodes_migrator --hidden-import=gridcodes_migration_ui --hidden-import=network_config --hidden-import=plink_backend --hidden-import=setpoint_validation --hidden-import=ssh_manager --hidden-import=test_sequence src/RemoteBorneManager.py
+& $python -m PyInstaller --clean --noconfirm --paths=src --distpath $distStage --specpath $distStage --name RBM --noconsole --icon $iconPath --add-data "$($tkRuntime.tcl_dir);_tcl_data" --add-data "$($tkRuntime.tk_dir);_tk_data" --hidden-import=tk_runtime --add-data "$iconPath;." --add-data "$simulatorFile;tools\simulator" --collect-all ttkbootstrap --collect-all reportlab --collect-all paramiko --collect-all zeroconf --hidden-import=network_discovery --hidden-import=network_tools_ui --hidden-import=file_review --hidden-import=PIL._tkinter_finder --hidden-import=machines_ui --hidden-import=machine_profiles --hidden-import=runtime_paths --hidden-import=diagnostic_capture --hidden-import=debug_logs --hidden-import=energy_manager --hidden-import=gridcodes_migrator --hidden-import=gridcodes_migration_ui --hidden-import=network_config --hidden-import=plink_backend --hidden-import=setpoint_validation --hidden-import=ssh_manager --hidden-import=test_sequence src/RemoteBorneManager.py
 
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller failed. Build stopped; the previous portable version is unchanged."
@@ -113,6 +122,9 @@ Write-Host "== Verification ==" -ForegroundColor Cyan
 
 $checks = @(
     "RBM.exe",
+    "_internal\_tcl_data\init.tcl",
+    "_internal\_tk_data\tk.tcl",
+    "_internal\_tk_data\ttk\ttk.tcl",
     "config\config.example.ini",
     "config\machines.example.ini",
     "config\machines.ini",
@@ -134,6 +146,23 @@ foreach ($item in $checks) {
 if ($missingChecks.Count -gt 0) {
     throw "Build output is incomplete: $($missingChecks -join ', ')"
 }
+
+# Exercise the packaged Tcl/Tk itself; a developer PC must not hide missing files.
+$tkReport = Join-Path $distStage "tk-runtime-check.json"
+$tkProbe = Start-Process -FilePath (Join-Path $distApp "RBM.exe") -ArgumentList @("--check-tk-runtime", ('"{0}"' -f $tkReport)) -PassThru
+if (!$tkProbe.WaitForExit(30000)) {
+    $tkProbe.Kill()
+    throw "Portable Tk startup check timed out. Previous portable version is unchanged."
+}
+if ($tkProbe.ExitCode -ne 0 -or !(Test-Path $tkReport)) {
+    throw "Portable Tk startup check failed. See $tkReport. Previous portable version is unchanged."
+}
+$tkResult = Get-Content -LiteralPath $tkReport -Raw | ConvertFrom-Json
+if (!$tkResult.success) {
+    throw "Portable Tk startup check failed: $($tkResult.error)"
+}
+Write-Host "[OK] Packaged Tcl/Tk startup" -ForegroundColor Green
+Remove-Item -LiteralPath $tkReport
 
 $docCount = 0
 if (Test-Path (Join-Path $distApp "documents")) {

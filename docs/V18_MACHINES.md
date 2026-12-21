@@ -173,3 +173,17 @@ Captures des nouveaux outils (interfaces réelles, résultats réseau simulés p
 - [Découverte Bonjour](previews/v18-bonjour.png)
 - [Diagnostic de connexion](previews/v18-connection-diagnostic.png)
 - [Comparaison avant envoi](previews/v18-file-review.png)
+
+## Vérification de Tcl/Tk dans la portable Windows
+
+Le build lit les chemins Tcl/Tk du Python de compilation en initialisant réellement
+Tk, puis les inclut explicitement sous `_internal/_tcl_data` et `_internal/_tk_data`.
+Il vérifie `init.tcl`, `tk.tcl` et `ttk/ttk.tcl` et lance l'exécutable en mode
+`--check-tk-runtime` avant de remplacer la version précédente. Ce test n'ouvre pas
+RBM ni ses connexions : il charge Tk et vérifie que les scripts proviennent du
+bundle, pas d'une installation Python externe. Un échec arrête la publication.
+Le spec généré par PyInstaller reste dans le dossier de staging ; le build ne
+réécrit plus le fichier `RBM.spec` suivi par Git.
+
+Après compilation, transférer tout le dossier `dist/RBM`, y compris `_internal`,
+vers un nouveau dossier sur le PC de test. Python n'est pas requis sur le PC destinataire.
