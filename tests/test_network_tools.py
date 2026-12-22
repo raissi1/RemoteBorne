@@ -102,10 +102,10 @@ class TestFileReview(unittest.TestCase):
             folder = save_local_review(directory, '192.168.1.134', 22, '/grid/test.properties', 'énergie=2\n', download)
             self.assertEqual(folder.parent, Path(directory) / 'review')
             self.assertEqual((folder / 'original-test.properties').read_bytes(), data)
-            self.assertIn('+énergie=2', (folder / 'review.diff').read_text())
-            self.assertEqual((folder / 'edited.txt').read_text(), 'énergie=2\n')
+            self.assertIn('+énergie=2', (folder / 'review.diff').read_text(encoding='utf-8'))
+            self.assertEqual((folder / 'edited.txt').read_text(encoding='utf-8'), 'énergie=2\n')
             import json
-            context = json.loads((folder / 'context.json').read_text())
+            context = json.loads((folder / 'context.json').read_text(encoding='utf-8'))
             self.assertEqual(context['remote_path'], '/grid/test.properties')
             self.assertTrue(context['original_saved'])
             other = save_local_review(directory, '192.168.1.134', 22, '/grid/test.properties', 'new', download)
@@ -124,4 +124,4 @@ class TestFileReview(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             folder = save_local_review(directory, 'host', 22, '/new/file', 'value=1\n')
             self.assertEqual(list(folder.glob('original-*')), [])
-            self.assertIn('+value=1', (folder / 'review.diff').read_text())
+            self.assertIn('+value=1', (folder / 'review.diff').read_text(encoding='utf-8'))
