@@ -640,7 +640,7 @@ class TestSafetyRegressionGuards(unittest.TestCase):
         }
         self.assertIn(("tools/simulator/rbm_local_evse_simulator.py", "tools/simulator"), data_entries)
         self.assertIn("collect_all('paramiko')", spec)
-        self.assertIn("RBM_V17_", script)
+        self.assertIn("RBM_V18_", script)
         self.assertIn("'setpoint_validation'", spec)
         self.assertIn("Build output is incomplete", script)
 

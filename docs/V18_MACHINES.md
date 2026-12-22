@@ -198,3 +198,11 @@ réécrit plus le fichier `RBM.spec` suivi par Git.
 
 Après compilation, transférer tout le dossier `dist/RBM`, y compris `_internal`,
 vers un nouveau dossier sur le PC de test. Python n'est pas requis sur le PC destinataire.
+
+## Documents de livraison
+
+Les guides utilisateur et plans de validation FR/EN V18 sont indexés dans
+[documents/README.md](../documents/README.md). Le build distribue ces quatre DOCX
+V18. Les archives V15–V17 restent dans le dépôt et ne sont pas copiées dans la portable.
+Le générateur `scripts/generate_v18_documents.py` tient à jour les copies publiques
+et celles de `src/documents`, dont l'identité est contrôlée par le quality gate.

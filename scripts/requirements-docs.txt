@@ -1,0 +1,2 @@
+# Documentation authoring only; not required to run RBM or build the portable app.
+python-docx>=1.1,<2

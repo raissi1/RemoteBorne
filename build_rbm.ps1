@@ -95,10 +95,10 @@ New-Item -ItemType Directory -Path "$distApp\documents" -Force | Out-Null
 foreach ($language in @("FR", "EN")) {
     $sourceFolder = Join-Path "src\documents" $language
     $targetFolder = Join-Path "$distApp\documents" $language
-    $releaseDocuments = Get-ChildItem $sourceFolder -Filter "RBM_V17_*.docx" -File
+    $releaseDocuments = Get-ChildItem $sourceFolder -Filter "RBM_V18_*.docx" -File
 
     if ($releaseDocuments.Count -ne 2) {
-        throw "Expected the two V17 delivery documents in $sourceFolder; found $($releaseDocuments.Count)."
+        throw "Expected the two V18 delivery documents in $sourceFolder; found $($releaseDocuments.Count)."
     }
 
     New-Item -ItemType Directory -Path $targetFolder -Force | Out-Null
@@ -170,7 +170,7 @@ if (Test-Path (Join-Path $distApp "documents")) {
 }
 Write-Host "Documents copied: $docCount"
 if ($docCount -ne 4) {
-    throw "Expected 4 V17 delivery documents in the package; found $docCount."
+    throw "Expected 4 V18 delivery documents in the package; found $docCount."
 }
 Write-Host "Configuration templates and config\machines.ini included in the portable folder."
 
