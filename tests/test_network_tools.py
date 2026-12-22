@@ -1,5 +1,4 @@
 import socket
-import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -8,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from src.network_discovery import check_connection, discover_devices, charging_stations, Device
-from src.file_review import backup_command, unified_changes
+from src.file_review import save_local_review, unified_changes
 
 
 class TestConnectionDiagnostic(unittest.TestCase):
@@ -94,23 +93,35 @@ class TestFileReview(unittest.TestCase):
         self.assertIn('No newline at end of file', unified_changes('one', 'two', '/test'))
         self.assertIn('PREVIEW LIMITED', unified_changes('', 'a\n' * 6000, '/test'))
 
-    @unittest.skipIf(__import__('os').name == 'nt', 'POSIX remote shell integration')
-    def test_backup_copies_exact_bytes_and_quotes_paths(self):
+    def test_local_backup_preserves_exact_bytes_and_review_context(self):
         with tempfile.TemporaryDirectory() as directory:
-            original = Path(directory) / "file ' quoted $(echo injected).properties"
-            data = 'énergie=1\r\n'.encode('utf-8'); original.write_bytes(data)
-            command, backup = backup_command(str(original))
-            subprocess.run(['sh', '-c', command], check=True)
-            self.assertEqual(Path(backup).read_bytes(), data)
-            self.assertEqual(original.read_bytes(), data)
-            command2, backup2 = backup_command(str(original))
-            self.assertNotEqual(backup, backup2)
+            data = 'énergie=1\r\n'.encode('utf-8')
+            def download(path):
+                Path(path).write_bytes(data)
+                return {'success': True}
+            folder = save_local_review(directory, '192.168.1.134', 22, '/grid/test.properties', 'énergie=2\n', download)
+            self.assertEqual(folder.parent, Path(directory) / 'review')
+            self.assertEqual((folder / 'original-test.properties').read_bytes(), data)
+            self.assertIn('+énergie=2', (folder / 'review.diff').read_text())
+            self.assertEqual((folder / 'edited.txt').read_text(), 'énergie=2\n')
+            import json
+            context = json.loads((folder / 'context.json').read_text())
+            self.assertEqual(context['remote_path'], '/grid/test.properties')
+            self.assertTrue(context['original_saved'])
+            other = save_local_review(directory, '192.168.1.134', 22, '/grid/test.properties', 'new', download)
+            self.assertNotEqual(folder, other)
 
-    @unittest.skipIf(__import__('os').name == 'nt', 'POSIX remote shell integration')
-    def test_backup_refuses_a_directory_or_broken_symlink(self):
+    def test_failed_or_partial_download_removes_incomplete_local_backup(self):
         with tempfile.TemporaryDirectory() as directory:
-            command, backup = backup_command(directory)
-            self.assertNotEqual(subprocess.run(['sh', '-c', command], capture_output=True).returncode, 0)
-            link = Path(directory) / 'broken'; link.symlink_to(Path(directory) / 'missing')
-            command, _ = backup_command(str(link))
-            self.assertNotEqual(subprocess.run(['sh', '-c', command], capture_output=True).returncode, 0)
+            def download(path):
+                Path(path).write_bytes(b'partial')
+                return {'success': False}
+            with self.assertRaises(RuntimeError):
+                save_local_review(directory, 'host', 22, '/grid/file', 'new', download)
+            self.assertEqual(list((Path(directory) / 'review').iterdir()), [])
+
+    def test_new_file_saves_review_without_claiming_an_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = save_local_review(directory, 'host', 22, '/new/file', 'value=1\n')
+            self.assertEqual(list(folder.glob('original-*')), [])
+            self.assertIn('+value=1', (folder / 'review.diff').read_text())

@@ -4788,9 +4788,9 @@ class RemoteBorneApp:
         original_content = txt.get("1.0", "end-1c")
         editor_saving = [False]
         try:
-            from .file_review import open_review, backup_command
+            from .file_review import open_review, save_local_review
         except ImportError:
-            from file_review import open_review, backup_command
+            from file_review import open_review, save_local_review
 
         btn_bar = ttk.Frame(body, padding=(0, 10, 0, 0))
         btn_bar.pack(fill="x", side="bottom", before=editor_frame)
@@ -4955,7 +4955,7 @@ class RemoteBorneApp:
             dialog.grab_set()
             dialog.after_idle(q_entry.focus_set)
 
-        def _write_local_and_upload(target_remote: str, check_existing: bool = True, content=None):
+        def _write_local_and_upload(target_remote: str, check_existing: bool = True, content=None, save_backup=True):
             if editor_saving[0] or getattr(self, "_file_transfer_active", False):
                 self._popup_warning("Save", "Wait for the current file transfer to finish.", parent=win)
                 return
@@ -4968,7 +4968,7 @@ class RemoteBorneApp:
                 self._popup_error("Save", f"Local save error:\n{e}", parent=win)
                 return
 
-            def do_upload():
+            def do_upload(existing=True):
                 if target_remote == remote_path:
                     self.log(f"[EDIT] Save overwrite -> {target_remote}")
                 else:
@@ -4977,9 +4977,13 @@ class RemoteBorneApp:
                 def upload_worker():
                     try:
                         with self._scp_lock:
+                            if save_backup:
+                                download = (lambda path: self.ssh.scp_get(target_remote, path, timeout=self.ssh_timeout)) if existing else None
+                                folder = save_local_review(EXPORTS_DIR, self.host, self.port, target_remote, content, download)
+                                self.log(f"[EDIT] Local backup and review saved: {folder}")
                             res2 = self.ssh.scp_put(tmp_local, target_remote, timeout=self.ssh_timeout)
-                    except Exception:
-                        res2 = dict(success=False, out='', err='File upload could not complete.')
+                    except Exception as error:
+                        res2 = dict(success=False, out='', err='Backup or upload failed: ' + str(error))
 
                     def done():
                         nonlocal original_content
@@ -5019,27 +5023,35 @@ class RemoteBorneApp:
 
                 threading.Thread(target=upload_worker, daemon=True).start()
 
-            def backup_then_upload():
+            def prepare_upload():
                 if editor_saving[0] or getattr(self, "_file_transfer_active", False) or not self.connected:
                     self._popup_warning("Save", "Wait for transfers to finish and ensure this session is connected.", parent=win)
                     return
                 editor_saving[0] = True
                 self._file_transfer_active = True
-                command, backup_path = backup_command(target_remote)
-                def backed_up(result):
-                    if not result.get('success'):
+                if not save_backup:
+                    do_upload()
+                    return
+                quoted = shlex.quote(target_remote)
+                parent_dir = shlex.quote(posixpath.dirname(target_remote) or '.')
+                command = (f"if test -f {quoted}; then printf RBM_FILE; "
+                           f"elif test -e {quoted} || test -L {quoted}; then exit 1; "
+                           f"elif test -d {parent_dir} && test -x {parent_dir}; then printf RBM_NEW; else exit 1; fi")
+                def checked(result):
+                    lines = (result.get('out') or '').strip().splitlines()
+                    marker = lines[-1] if lines else ''
+                    if not result.get('success') or marker not in ('RBM_FILE', 'RBM_NEW'):
                         editor_saving[0] = False
                         self._file_transfer_active = False
-                        self._popup_error("Save", "Backup preparation failed. No upload was started.", parent=win)
+                        self._popup_error("Save", "Cannot check the original file for local backup. No upload was started.", parent=win)
                         return
-                    self.log(f"[EDIT] Existing file backup location: {backup_path}")
-                    do_upload()
-                if not self.ssh_queue.execute(command, callback=backed_up,
+                    do_upload(existing=marker == 'RBM_FILE')
+                if not self.ssh_queue.execute(command, callback=checked,
                         timeout=self.ssh_timeout, auto_retry=False, log_errors=True,
-                        command_type='editor_backup', label='Back up file before save'):
+                        command_type='editor_backup_check', label='Check original before local backup'):
                     editor_saving[0] = False
                     self._file_transfer_active = False
-                    self._popup_warning("Save", "Backup could not be queued. No upload was started.", parent=win)
+                    self._popup_warning("Save", "File check could not be queued. No upload was started.", parent=win)
 
             def on_exists_check(res):
                 if res.get("success"):
@@ -5049,10 +5061,10 @@ class RemoteBorneApp:
                         parent=win,
                     ):
                         return
-                backup_then_upload()
+                prepare_upload()
 
             if not check_existing:
-                backup_then_upload()
+                prepare_upload()
                 return
 
             self.ssh_queue.execute(
@@ -5071,7 +5083,7 @@ class RemoteBorneApp:
                 return
             content = txt.get("1.0", "end-1c").replace("\r\n", "\n").replace("\r", "\n")
             return open_review(win, target_remote, original_content if target_remote == remote_path else '', content,
-                lambda: _write_local_and_upload(target_remote, check_existing, content))
+                lambda save_backup: _write_local_and_upload(target_remote, check_existing, content, save_backup))
 
         def save_direct():
             return review_upload(remote_path, False)

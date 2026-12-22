@@ -116,17 +116,28 @@ par ce diagnostic. Un délai dépassé ne permet pas de distinguer à lui seul u
 ## Comparaison des fichiers édités
 
 Dans l'éditeur, **Compare** ouvre une vue des ajouts/suppressions sans sauvegarde.
-**Save** et **Save As** ouvrent maintenant une revue ; **Close** annule sans écriture
-sur la borne. **Upload with backup** prépare d'abord une copie de tout fichier
-existant sous `<fichier>.rbm-backup-<date UTC>-<identifiant>` à côté de l'original.
-Un échec de cette préparation bloque l'envoi. Le chemin de sauvegarde est journalisé.
-Les copies ne sont pas supprimées automatiquement.
+**Save** et **Save As** ouvrent une revue ; **Close** annule sans écriture sur la borne.
+La case **Save backup and review in export/review**, cochée par défaut, permet de
+conserver une sauvegarde locale avant **Upload**. Décochée, aucun dossier de review
+ni sauvegarde n'est créé. Aucun nouveau fichier backup n'est écrit sur la borne.
 
-La comparaison Save utilise le contenu chargé dans l'éditeur, pas une nouvelle lecture
+Avec la case cochée, RBM télécharge le fichier distant existant sous son format exact
+puis conserve dans `export/review/<date UTC>_<adresse>_<identifiant>/` :
+- `original-<nom>` : original, si la destination existait ;
+- `edited.txt` : contenu édité ;
+- `review.diff` : différences ;
+- `context.json` : cible, chemin distant et date, sans identifiants SSH.
+
+Un échec de vérification, de téléchargement ou d'écriture locale bloque l'envoi.
+La sauvegarde locale reste disponible si l'envoi échoue ensuite. Les dossiers
+incomplets dus à un téléchargement échoué sont retirés. Une destination nouvelle
+peut avoir un rapport de review sans original ; le contexte le précise.
+
+La vue Save utilise le contenu chargé dans l'éditeur, pas une nouvelle lecture
 du fichier distant. Save As montre le contenu complet à envoyer ; sa confirmation de
-remplacement reste présente. La sauvegarde distante conserve la version présente au
-moment de l'envoi. Les grosses prévisualisations sont explicitement limitées à
-250 000 caractères / 5 000 lignes ; l'envoi concerne le fichier complet.
+remplacement reste présente. L'original téléchargé pour la sauvegarde correspond au
+fichier distant présent juste avant l'envoi. Les grosses prévisualisations sont
+explicitement limitées à 250 000 caractères / 5 000 lignes ; l'envoi concerne le fichier complet.
 Les boutons Upload de fichiers et l'assistant de migration gardent leur fonctionnement.
 
 ## Mode Idle

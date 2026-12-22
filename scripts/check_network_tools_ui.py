@@ -121,12 +121,17 @@ with tempfile.TemporaryDirectory() as directory, patch('src.RemoteBorneManager.S
         upload = Mock()
         review = open_review(root, '/grid/test.properties', 'énergie=1\n', 'énergie=2\n', upload)
         settle()
-        for control in (button(review, 'Close'), button(review, 'Upload with backup')):
+        for control in (button(review, 'Close'), button(review, 'Upload')):
             assert control.winfo_ismapped()
             assert control.winfo_rooty() + control.winfo_height() <= review.winfo_rooty() + review.winfo_height()
         text = next(child for child in descendants(review) if child.winfo_class() == 'Text')
         assert '-énergie=1' in text.get('1.0', 'end') and '+énergie=2' in text.get('1.0', 'end')
         button(review, 'Close').invoke(); upload.assert_not_called()
+        review = open_review(root, '/grid/test.properties', 'a', 'b', upload); settle()
+        option = next(child for child in descendants(review) if child.winfo_class() == 'TCheckbutton')
+        audit_actions(review, ('Upload', 'Close'))
+        assert_visible(option, review)
+        option.invoke(); button(review, 'Upload').invoke(); upload.assert_called_once_with(False)
     assert not errors, errors
     workspace.close(); settle(300)
 print('Bonjour selection/cancel, credential preservation, diagnostic opt-in, review/footer and themes: OK')

@@ -1,7 +1,11 @@
-"""Review editor snapshots and prepare a unique remote backup before replacement."""
+"""Review editor snapshots and optionally save a local backup before replacement."""
 import difflib
-import shlex
-import uuid
+import json
+import posixpath
+import re
+import shutil
+import tempfile
+from pathlib import Path
 from datetime import datetime, timezone
 import tkinter as tk
 from tkinter import ttk
@@ -11,12 +15,31 @@ except ImportError:
     from utils_ui import center_window, theme_native_widget, mono_font
 
 
-def backup_command(remote_path):
-    suffix = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:12]
-    backup = remote_path + '.rbm-backup-' + suffix
-    source, target = shlex.quote(remote_path), shlex.quote(backup)
-    command = f'if test -e {source}; then cp -p -- {source} {target}; else test ! -L {source}; fi'
-    return command, backup
+def save_local_review(export_root, host, port, remote_path, after, download=None):
+    """Keep exact original bytes locally; a failed download never leaves a partial backup."""
+    parent = Path(export_root) / 'review'
+    parent.mkdir(parents=True, exist_ok=True)
+    host_label = re.sub(r'[^a-zA-Z0-9._-]', '_', host)[:60] or 'device'
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    folder = Path(tempfile.mkdtemp(prefix=stamp + '_' + host_label + '_', dir=parent))
+    try:
+        before = ''
+        if download is not None:
+            name = re.sub(r'[^a-zA-Z0-9._-]', '_', posixpath.basename(remote_path))[:100] or 'file'
+            original = folder / ('original-' + name)
+            result = download(str(original))
+            if not result.get('success') or not original.is_file():
+                raise RuntimeError('Unable to download the original file. No upload was started.')
+            before = original.read_bytes().decode('utf-8', errors='replace')
+        (folder / 'review.diff').write_text(unified_changes(before, after, remote_path), encoding='utf-8')
+        (folder / 'edited.txt').write_text(after, encoding='utf-8', newline='\n')
+        (folder / 'context.json').write_text(json.dumps(dict(host=host, port=port,
+            remote_path=remote_path, captured_utc=stamp, original_saved=download is not None),
+            ensure_ascii=False, indent=2), encoding='utf-8')
+        return folder
+    except Exception:
+        shutil.rmtree(folder)
+        raise
 
 
 def unified_changes(before, after, remote_path):
@@ -40,7 +63,7 @@ def open_review(parent, remote_path, before, after, on_upload=None):
     previous = parent.grab_current()
     body = ttk.Frame(window, padding=10); body.pack(fill='both', expand=True)
     ttk.Label(body, text=remote_path, wraplength=800).pack(fill='x')
-    ttk.Label(body, text='Save compares with the loaded editor snapshot; Save As shows the full new content. Existing remote files are backed up before upload.', wraplength=800).pack(fill='x', pady=(4, 8))
+    ttk.Label(body, text='Save compares with the loaded editor snapshot; Save As shows the full new content. Local backup is optional; no backup file is created on the device.', wraplength=800).pack(fill='x', pady=(4, 8))
     footer = ttk.Frame(body); footer.pack(side='bottom', fill='x', pady=(8, 0))
     frame = ttk.Frame(body); frame.pack(fill='both', expand=True)
     frame.rowconfigure(0, weight=1); frame.columnconfigure(0, weight=1)
@@ -56,13 +79,21 @@ def open_review(parent, remote_path, before, after, on_upload=None):
         window.destroy()
         if previous is not None and previous.winfo_exists():
             previous.grab_set()
-    def upload():
-        close(); on_upload()
-    ttk.Button(footer, text='Close', command=close).pack(side='right')
+    keep_backup = tk.BooleanVar(master=window, value=True)
+    footer.columnconfigure(0, weight=1)
     if on_upload:
-        ttk.Button(footer, text='Upload with backup', command=upload).pack(side='right', padx=8)
+        ttk.Checkbutton(footer, text='Save backup and review in export/review', variable=keep_backup).grid(row=0, column=0, sticky='w', pady=(0, 8))
+    actions = ttk.Frame(footer)
+    actions.grid(row=1, column=0, sticky='ew')
+    def upload():
+        selected = keep_backup.get()
+        close(); on_upload(selected)
+    ttk.Button(actions, text='Close', command=close).pack(side='right')
+    if on_upload:
+        ttk.Button(actions, text='Upload', command=upload).pack(side='right', padx=8)
     window.protocol('WM_DELETE_WINDOW', close)
     window.bind('<Escape>', lambda event: close())
     center_window(parent, window, 950, 600)
+    window.minsize(min(600, window.winfo_width()), min(300, window.winfo_height()))
     window.deiconify(); window.grab_set()
     return window
