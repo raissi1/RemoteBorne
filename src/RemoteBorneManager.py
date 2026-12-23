@@ -25,6 +25,11 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
+# The portable build probes Tk before importing the application or its network tools.
+if __name__ == '__main__' and len(sys.argv) == 3 and sys.argv[1] == '--check-tk-runtime':
+    from tk_runtime import write_check_report
+    raise SystemExit(write_check_report(sys.argv[2]))
+
 
 import math
 import time
@@ -97,7 +102,7 @@ except ImportError:
         from src import test_sequence
         from src import gridcodes_migration_ui
 
-APP_VERSION = "17.1.0"
+APP_VERSION = "18.0.0"
 
 # Operational limits used by the main P/Q and CosPhi panels.  The target still
 # validates commands; Pn is an operator-side guard that can be read from the
@@ -305,7 +310,9 @@ def load_config() -> configparser.ConfigParser:
 # Application principale
 # ----------------------------------------------------------------------
 class RemoteBorneApp:
-    def __init__(self, config: configparser.ConfigParser):
+    def __init__(self, config: configparser.ConfigParser, root=None, auto_connect=True):
+        if root is not None:
+            root.session_app = self
         # ---------- CONFIG ----------
         self.config = config
         migration_warning = consolidate_export_folders(BASE_DIR)
@@ -345,29 +352,34 @@ class RemoteBorneApp:
 
         # ---------- ROOT / STYLE ----------
         # Fenêtre ttkbootstrap, thème "flatly" comme V7
-        self.root = ttk.Window(themename=self.current_theme)
-        self.root.title("Remote Borne Control Interface")
-        self._set_app_icon()
+        if root is None:
+            self.root = ttk.Window(themename=self.current_theme)
+            self.root.title("Remote Borne Control Interface")
+            self._set_app_icon()
 
-        try:
-            sw = self.root.winfo_screenwidth()
-            sh = self.root.winfo_screenheight()
-            # Keep the full operating panel visible on 1080p laptops while
-            # retaining a small desktop margin instead of forcing maximized.
-            w = int(sw * 0.95)
-            h = int(sh * 0.96)
-            x = max(0, (sw - w) // 2)
-            y = max(0, (sh - h) // 2)
-            self.root.geometry(f"{w}x{h}+{x}+{y}")
-        except Exception:
             try:
-                self.root.state("zoomed")
+                sw = self.root.winfo_screenwidth()
+                sh = self.root.winfo_screenheight()
+                # Keep the full operating panel visible on 1080p laptops while
+                # retaining a small desktop margin instead of forcing maximized.
+                w = int(sw * 0.95)
+                h = int(sh * 0.96)
+                x = max(0, (sw - w) // 2)
+                y = max(0, (sh - h) // 2)
+                self.root.geometry(f"{w}x{h}+{x}+{y}")
             except Exception:
-                self.root.geometry("1200x800")
+                try:
+                    self.root.state("zoomed")
+                except Exception:
+                    self.root.geometry("1200x800")
 
-        self.root.minsize(1000, 700)
-        self.root.update_idletasks()
-        center_window(None, self.root, self.root.winfo_width(), self.root.winfo_height())
+            self.root.minsize(1000, 700)
+            self.root.update_idletasks()
+            center_window(None, self.root, self.root.winfo_width(), self.root.winfo_height())
+
+        else:
+            self.root = root
+            self.current_theme = self.root.style.theme_use()
 
         # style ttkbootstrap
         self.style = self.root.style
@@ -400,6 +412,8 @@ class RemoteBorneApp:
 
         self.btn_send_power = None
         self.btn_send_cosphi = None
+        self.btn_idle = None
+        self._idle_pending = False
         self.btn_restart_services = None
         self.btn_reboot = None
         self.btn_copy_panel = None
@@ -506,13 +520,20 @@ class RemoteBorneApp:
         self.ssh_queue = SSHQueue(self.ssh, self.root, log=self.log)
 
         # On démarre le thread interne de SSHManager
-        self.ssh.start()
+        if auto_connect:
+            self.ssh.start()
+        else:
+            self._manual_disconnect_mode = True
+            if hasattr(self.root, 'connection_pending'):
+                self.root.connection_pending = False
 
 
 
         # ---------- UI ----------
         self._build_menu()
         self._build_layout()
+        # ttkbootstrap builds some styles lazily when the first widget exists.
+        self._configure_ui_styles()
         self._set_led(False)
         self._update_controls_state()
         self._start_ui_connection_guard()
@@ -770,6 +791,8 @@ class RemoteBorneApp:
         # NETWORK
         net_menu = tk.Menu(menubar, tearoff=0)
         net_menu.add_command(label="Network config", command=self.open_network_config)
+        net_menu.add_command(label="Discover devices (Bonjour)", command=self.open_device_discovery)
+        net_menu.add_command(label="Connection diagnostic", command=self.open_connection_diagnostic)
         menubar.add_cascade(label="Network", menu=net_menu)
 
         # TERMINAL
@@ -835,7 +858,7 @@ class RemoteBorneApp:
         )
         self.style.configure(
             "Section.TLabelframe.Label",
-            font=ui_font(self.root, 10),
+            font=(*ui_font(self.root, 9)[:2], "bold"),
         )
         self.style.configure(
             "Nav.TButton",
@@ -845,12 +868,12 @@ class RemoteBorneApp:
         self.style.configure(
             "Action.TButton",
             font=ui_font(self.root, 9),
-            padding=(10, 5),
+            padding=(8, 3),
         )
         self.style.configure(
             "Wide.TButton",
             font=ui_font(self.root, 9),
-            padding=(10, 6),
+            padding=(8, 3),
         )
         self.style.configure(
             "Monitor.TButton",
@@ -858,22 +881,44 @@ class RemoteBorneApp:
             padding=(9, 3),
         )
 
+        colors = self.style.colors
+        # Explicit outlines remain readable in both themes, including Windows.
+        section_border = "#738496" if self.style.theme.type == "light" else "#8495a6"
+        self.style.configure("Section.TLabelframe", bordercolor=section_border,
+                             lightcolor=section_border, darkcolor=section_border,
+                             borderwidth=1, relief="solid")
+        outline = self.style.lookup("warning.TLabel", "foreground") or colors.warning
+        disabled = self.style.lookup("TButton", "foreground", ("disabled",))
+        self.style.configure("Disconnect.TButton", font=ui_font(self.root, 9),
+                             padding=(8, 3), background=colors.bg,
+                             foreground=colors.fg, bordercolor=outline)
+        self.style.map("Disconnect.TButton",
+                       foreground=[("disabled", disabled), ("!disabled", colors.fg)],
+                       background=[("!disabled", colors.bg)],
+                       bordercolor=[("disabled", colors.border), ("!disabled", outline)])
+
     def _build_layout(self):
         self._configure_ui_styles()
 
         # ----- MAIN -----
-        scroll = ScrollableFrame(self.root)
-        scroll.pack(fill="both", expand=True)
+        layout = ttk.Frame(self.root)
+        layout.pack(fill="both", expand=True)
+        layout.grid_propagate(False)
+        layout.columnconfigure(0, weight=1)
+        layout.rowconfigure(0, weight=0)
+        layout.rowconfigure(1, weight=1)
+        scroll = ScrollableFrame(layout)
+        scroll.grid(row=0, column=0, sticky="nsew")
+        self._main_scroll = scroll
         main = ttk.Frame(scroll.content)
         main.pack(fill="both", expand=True)
 
         # Keep the control area compact and use any additional display height
         # for operational evidence in Logs rather than empty space.
-        main.grid_columnconfigure(0, weight=1)
-        main.grid_columnconfigure(1, weight=1)
+        main.grid_columnconfigure(0, weight=2)
+        main.grid_columnconfigure(1, weight=3)
         main.grid_rowconfigure(0, weight=0)
         main.grid_rowconfigure(1, weight=1)
-        main.grid_rowconfigure(2, weight=2)
 
         # ----- HEADER (logos + titre + status) -----
         header = ttk.Frame(main)
@@ -901,12 +946,22 @@ class RemoteBorneApp:
             bootstyle="warning",
             anchor="center",
         )
-        self.simulation_banner.pack(fill="x")
+        def show_simulation_banner(*_args):
+            if self.simulation_var.get():
+                self.simulation_banner.pack(fill="x")
+            else:
+                self.simulation_banner.pack_forget()
+        self.simulation_var.trace_add("write", show_simulation_banner)
+        show_simulation_banner()
 
         right_logo_fr = ttk.Frame(header)
         right_logo_fr.grid(row=0, column=2, sticky="e")
         if self.logo_right:
             ttk.Label(right_logo_fr, image=self.logo_right).pack(anchor="e")
+
+        machine_selector = getattr(self.root, "build_machine_selector", None)
+        if callable(machine_selector):
+            machine_selector(header)
 
         # ----- LEFT : FILE BROWSER -----
         left = ttk.Labelframe(
@@ -961,7 +1016,8 @@ class RemoteBorneApp:
         self.find_entry.grid(row=0, column=1, sticky="ew", padx=2)
         self.find_entry.bind("<Return>", lambda _event: self._apply_file_filter_from_entry())
         self._file_find_var.trace_add("write", self._on_file_find_changed)
-        self.root.bind("<Control-f>", self._focus_file_find, add="+")
+        if not hasattr(self.root, "identity"):
+            self.root.bind("<Control-f>", self._focus_file_find, add="+")
         self.btn_find = ttk.Button(
             find_row,
             text="Find",
@@ -1027,67 +1083,36 @@ class RemoteBorneApp:
         right_top.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         right_top.grid_columnconfigure(0, weight=1)
 
-        # Status row
+        # Connection details, indicator and normal-sized actions share one row.
         status_row = ttk.Frame(right_top)
-        status_row.grid(row=0, column=0, sticky="ew", pady=(0, 4))
-        status_row.grid_columnconfigure(1, weight=1)
-
-        self.ip_label = ttk.Label(
-            status_row, text=f"IP: {self.host or '-'}", style="Status.TLabel", anchor="w"
-        )
+        status_row.grid(row=0, column=0, sticky="ew")
+        status_row.grid_columnconfigure(2, weight=1)
+        self.ip_label = ttk.Label(status_row, text=f"IP: {self.host or '-'}",
+                                  style="Status.TLabel", anchor="w")
         self.ip_label.grid(row=0, column=0, sticky="w")
-
-        self.user_label = ttk.Label(
-            status_row, text=f"User: {self.user or '-'}", style="Status.TLabel", anchor="w"
-        )
-        self.user_label.grid(row=1, column=0, sticky="w")
-        
-        #ttk.Label(status_row, textvariable=self.temp_var).grid(row=2, column=0, sticky="w")
-        #ttk.Label(status_row, textvariable=self.soc_var).grid(row=3, column=0, sticky="w")
-        
-        self.led_canvas = tk.Canvas(
-            status_row, width=20, height=20, highlightthickness=0
-        )
-        self.led_canvas.grid(row=0, column=1, rowspan=2, sticky="e", padx=8)
-
-        ttk.Label(
-            status_row,
-            textvariable=self.status_var,
-        ).grid(row=0, column=2, rowspan=2, sticky="e")
-
-        # Connection buttons
-        btn_row = ttk.Frame(right_top)
-        btn_row.grid(row=1, column=0, sticky="ew")
-        btn_row.grid_columnconfigure(0, weight=1)
-        btn_row.grid_columnconfigure(1, weight=1)
-        btn_row.grid_columnconfigure(2, weight=1)
-
-        self.btn_connect = ttk.Button(
-            btn_row,
-            text="Connect",
-            style="Success.TButton",
-            command=self.force_reconnect,
-        )
-        self.btn_connect.grid(row=0, column=0, padx=2, pady=2, sticky="ew")
-
-        self.btn_disconnect = ttk.Button(
-            btn_row,
-            text="Disconnect",
-            style="Warning.TButton",
-            command=self._manual_disconnect,
-        )
-        self.btn_disconnect.grid(row=0, column=1, padx=2, pady=2, sticky="ew")
-
-        self.btn_exit = ttk.Button(
-            btn_row, text="Exit", style="Secondary.TButton", command=self.on_exit
-        )
-        self.btn_exit.grid(row=0, column=2, padx=2, pady=2, sticky="ew")
+        self.user_label = ttk.Label(status_row, text=f"User: {self.user or '-'}",
+                                    style="Status.TLabel", anchor="w")
+        self.user_label.grid(row=0, column=1, sticky="w", padx=(12, 0))
+        self.led_canvas = tk.Canvas(status_row, width=20, height=20, highlightthickness=0)
+        self.led_canvas.grid(row=0, column=3, padx=(8, 4))
+        ttk.Label(status_row, textvariable=self.status_var, style="Status.TLabel").grid(row=0, column=4, sticky="e")
+        ttk.Separator(status_row, orient="vertical").grid(row=0, column=5, sticky="ns", padx=10)
+        btn_row = ttk.Frame(status_row)
+        btn_row.grid(row=0, column=6, sticky="e")
+        self.btn_connect = ttk.Button(btn_row, text="Connect", width=7,
+                                      bootstyle="secondary-outline", padding=(8, 3), command=self.force_reconnect)
+        self.btn_connect.grid(row=0, column=0, padx=(0, 6))
+        self.btn_disconnect = ttk.Button(btn_row, text="Disconnect", width=10,
+                                         style="Disconnect.TButton", command=self._manual_disconnect)
+        self.btn_disconnect.grid(row=0, column=1, padx=(0, 6))
+        self.btn_exit = ttk.Button(btn_row, text="Exit", width=5, padding=(8, 3), command=self.on_exit)
+        self.btn_exit.grid(row=0, column=2)
 
         # File actions
         file_actions = ttk.Labelframe(
-            right_top, text="Test Configuration", style="Section.TLabelframe", padding=5
+            right_stack, text="Test Configuration", style="Section.TLabelframe", padding=5
         )
-        file_actions.grid(row=2, column=0, sticky="nsew", pady=(4, 0))
+        file_actions.grid(row=1, column=0, sticky="ew", pady=(0, 4))
 
         # Layout tuned for long labels: short actions on first row,
         # long actions on a second row with wider buttons.
@@ -1158,9 +1183,10 @@ class RemoteBorneApp:
         em_frame = ttk.Labelframe(
             right_stack, text="Energy Manager Controls", style="Section.TLabelframe", padding=5
         )
-        em_frame.grid(row=1, column=0, sticky="ew")
-        em_frame.grid_columnconfigure(0, weight=1)
-        em_frame.grid_columnconfigure(1, weight=1)
+        em_frame.grid(row=2, column=0, sticky="nsew")
+        em_frame.grid_rowconfigure(1, weight=1)
+        em_frame.grid_columnconfigure(0, weight=1, uniform="energy_columns")
+        em_frame.grid_columnconfigure(1, weight=1, uniform="energy_columns")
 
         # Validateur float commun à tous les champs P/Q/CosPhi
         vcmd_float = (self.root.register(self._validate_float_key), "%P")
@@ -1249,7 +1275,7 @@ class RemoteBorneApp:
         pq_frame.grid_columnconfigure(1, weight=0)
         pq_frame.grid_columnconfigure(3, weight=0)
 
-        ttk.Label(pq_frame, text="Active (P) [W]:").grid(row=0, column=0, sticky="w")
+        ttk.Label(pq_frame, text="Active (P) [W]:").grid(row=1, column=0, sticky="w")
         self.active_entry = ttk.Entry(
             pq_frame,
             width=10,
@@ -1257,12 +1283,12 @@ class RemoteBorneApp:
             validate="key",
             validatecommand=vcmd_float,
         )
-        self.active_entry.grid(row=0, column=1, sticky="w", padx=(5, 12), pady=2)
+        self.active_entry.grid(row=1, column=1, sticky="w", padx=(5, 12), pady=2)
         # Default value for active
         self.active_entry.insert(0, "0")
 
         ttk.Label(pq_frame, text="Reactive (Q) [var]:").grid(
-            row=0, column=2, sticky="w"
+            row=1, column=2, sticky="w"
         )
         self.reactive_entry = ttk.Entry(
             pq_frame,
@@ -1271,7 +1297,7 @@ class RemoteBorneApp:
             validate="key",
             validatecommand=vcmd_float,
         )
-        self.reactive_entry.grid(row=0, column=3, sticky="w", padx=(5, 0), pady=2)
+        self.reactive_entry.grid(row=1, column=3, sticky="w", padx=(5, 0), pady=2)
         # An empty Q field means that no reactive-power option is sent.
 
         self.btn_send_power = ttk.Button(
@@ -1281,9 +1307,13 @@ class RemoteBorneApp:
             command=self.send_power_command,
         )
         self.btn_send_power.grid(
-            row=1, column=0, columnspan=4, pady=(4, 0), sticky="ew"
+            row=2, column=0, columnspan=2, pady=(6, 0), sticky="ew"
         )
         self.btn_send_power.configure(padding=(8, 3))
+        self.btn_idle = ttk.Button(
+            pq_frame, text="Mode Idle", command=self.send_idle_command, padding=(8, 3)
+        )
+        self.btn_idle.grid(row=2, column=2, columnspan=2, sticky="ew", padx=(6, 0), pady=(6, 0))
 
         # CosPhi
         cosphi_frame = ttk.Labelframe(
@@ -1293,12 +1323,20 @@ class RemoteBorneApp:
         cosphi_frame.grid_columnconfigure(1, weight=0)
         cosphi_frame.grid_columnconfigure(3, weight=0)
 
-        ttk.Checkbutton(
+        self.cosphi_mode_check = ttk.Checkbutton(
             cosphi_frame,
             text="Use CosPhi mode",
             variable=self.use_cosphi_var,
             command=self._on_cosphi_toggle,
-        ).grid(row=0, column=0, columnspan=4, sticky="w")
+        )
+        self.cosphi_mode_check.grid(row=0, column=0, columnspan=4, sticky="w")
+        pq_frame.grid_rowconfigure(1, weight=1)
+        cosphi_frame.grid_rowconfigure(1, weight=1)
+        def align_mode_row(_event=None):
+            pq_frame.grid_rowconfigure(0, minsize=self.cosphi_mode_check.winfo_reqheight())
+        self.cosphi_mode_check.bind('<Configure>', align_mode_row, add='+')
+        self.cosphi_mode_check.bind('<<ThemeChanged>>', align_mode_row, add='+')
+        align_mode_row()
 
         ttk.Label(cosphi_frame, text="Active (P) [W]:").grid(
             row=1, column=0, sticky="w"
@@ -1325,7 +1363,8 @@ class RemoteBorneApp:
             validatecommand=vcmd_float,
         )
         self.cosphi_entry.grid(row=1, column=3, sticky="w", padx=(5, 0), pady=2)
-        # A neutral value is inserted when CosPhi mode is enabled or sent.
+        # The existing default is neutral CosPhi=1; show it before activation.
+        self.cosphi_entry.insert(0, "1")
 
         self.btn_send_cosphi = ttk.Button(
             cosphi_frame,
@@ -1334,7 +1373,7 @@ class RemoteBorneApp:
             command=self.send_cosphi_command,
         )
         self.btn_send_cosphi.grid(
-            row=2, column=0, columnspan=4, pady=(4, 0), sticky="ew"
+            row=2, column=0, columnspan=4, pady=(6, 0), sticky="ew"
         )
         self.btn_send_cosphi.configure(padding=(8, 3))
 
@@ -1364,6 +1403,8 @@ class RemoteBorneApp:
             command=self.reboot_device,
         )
         self.btn_reboot.grid(row=0, column=1, padx=3, pady=3, sticky="ew")
+        for action in (self.btn_restart_services, self.btn_reboot, self.btn_read_pn, self.btn_read_last_active_power):
+            action.configure(padding=(8, 3))
 
         # ttk.Label(
             # srv_frame,
@@ -1415,16 +1456,14 @@ class RemoteBorneApp:
 
         # ----- BOTTOM : LOGS -----
         log_frame = ttk.Labelframe(
-            main, text="Logs", style="Section.TLabelframe", padding=5
+            layout, text="Logs", style="Section.TLabelframe", padding=5
         )
+        self._main_log_frame = log_frame
         log_frame.grid(
-            row=2, column=0, columnspan=2, sticky="nsew", padx=10, pady=(0, 10)
+            row=1, column=0, sticky="nsew", padx=10, pady=(0, 10)
         )
 
-        # On large displays, the log grows into the remaining area. Its
-        # requested height still keeps the operational controls prioritized
-        # on compact laptop screens.
-        main.grid_rowconfigure(2, weight=2)
+        # Logs remain in a reserved footer outside the controls' scroll area.
 
         log_frame.grid_columnconfigure(0, weight=1)
         log_frame.grid_rowconfigure(0, weight=1)
@@ -1446,6 +1485,36 @@ class RemoteBorneApp:
 
         # style du log en fonction du thème
         self._style_logs()
+        def restore_console(_event=None):
+            def apply():
+                if not self._closing and self.log_text.winfo_exists():
+                    self._style_logs()
+            self.root.after_idle(apply)
+        self.log_text.bind('<<ThemeChanged>>', restore_console, add='+')
+        restore_console()
+        fit_pending = [None]
+        def fit_viewport():
+            fit_pending[0] = None
+            if self._closing or not layout.winfo_exists():
+                return
+            footer = log_frame.winfo_reqheight() + 10
+            controls = min(main.winfo_reqheight(), max(0, layout.winfo_height() - footer))
+            if layout.rowconfigure(0)['minsize'] != controls:
+                layout.rowconfigure(0, minsize=controls)
+            if layout.rowconfigure(1)['minsize'] != footer:
+                layout.rowconfigure(1, minsize=footer)
+        def request_fit(_event=None):
+            if fit_pending[0] is None:
+                fit_pending[0] = self.root.after_idle(fit_viewport)
+        def cleanup(event):
+            if event.widget is layout and fit_pending[0] is not None:
+                self.root.after_cancel(fit_pending[0])
+                fit_pending[0] = None
+        layout.bind('<Configure>', request_fit, add='+')
+        main.bind('<Configure>', request_fit, add='+')
+        log_frame.bind('<Configure>', request_fit, add='+')
+        layout.bind('<Destroy>', cleanup, add='+')
+        request_fit()
 
     # ==================================================================
     # LOG & LED
@@ -2272,6 +2341,11 @@ class RemoteBorneApp:
         """
 
         def _handle(ev_type, ev_data):
+            if self._closing:
+                return
+            notify = getattr(self.root, "connection_event", None)
+            if callable(notify):
+                notify(ev_type)
             if ev_type == "connected":
                 self._manual_disconnect_mode = False
                 self.connected = True
@@ -2332,6 +2406,8 @@ class RemoteBorneApp:
                 self._set_led(True)
                 self._update_controls_state()
                 self.refresh_file_list()
+                self._start_alive_monitor()
+                self._start_monitor()
                 self.root.after(3000, self.update_monitor)
 
         # On reposte dans le thread principal Tk
@@ -2376,6 +2452,7 @@ class RemoteBorneApp:
             self.btn_read_last_active_power,
             self.btn_send_power,
             self.btn_send_cosphi,
+            getattr(self, "btn_idle", None),
             self.btn_restart_services,
             self.btn_reboot,
             self.btn_monitor,
@@ -2401,6 +2478,9 @@ class RemoteBorneApp:
             if b:
                 enabled = self.connected and not sequence_locked
                 b.configure(state="normal" if enabled else "disabled")
+
+        if getattr(self, "_idle_pending", False) and getattr(self, "btn_idle", None):
+            self.btn_idle.configure(state="disabled")
 
         # ----- Menus -----
         try:
@@ -4705,6 +4785,13 @@ class RemoteBorneApp:
         except Exception as e:
             self.log(f"[EDIT ERROR] {e}")
 
+        original_content = txt.get("1.0", "end-1c")
+        editor_saving = [False]
+        try:
+            from .file_review import open_review, save_local_review
+        except ImportError:
+            from file_review import open_review, save_local_review
+
         btn_bar = ttk.Frame(body, padding=(0, 10, 0, 0))
         btn_bar.pack(fill="x", side="bottom", before=editor_frame)
 
@@ -4717,6 +4804,9 @@ class RemoteBorneApp:
             status_bar.configure(text=editor_hint)
 
         def close_editor():
+            if editor_saving[0] and not self._closing:
+                self._popup_warning("Save", "Wait for the file upload to finish.", parent=win)
+                return
             if getattr(self, "_find_dialog", None) and self._find_dialog.winfo_exists():
                 try:
                     self._find_dialog.grab_release()
@@ -4865,8 +4955,11 @@ class RemoteBorneApp:
             dialog.grab_set()
             dialog.after_idle(q_entry.focus_set)
 
-        def _write_local_and_upload(target_remote: str, check_existing: bool = True):
-            content = txt.get("1.0", "end-1c")
+        def _write_local_and_upload(target_remote: str, check_existing: bool = True, content=None, save_backup=True):
+            if editor_saving[0] or getattr(self, "_file_transfer_active", False):
+                self._popup_warning("Save", "Wait for the current file transfer to finish.", parent=win)
+                return
+            content = txt.get("1.0", "end-1c") if content is None else content
             content = content.replace("\r\n", "\n").replace("\r", "\n")
             try:
                 with open(tmp_local, "w", encoding="utf-8", newline="\n") as f:
@@ -4875,27 +4968,37 @@ class RemoteBorneApp:
                 self._popup_error("Save", f"Local save error:\n{e}", parent=win)
                 return
 
-            def do_upload():
+            def do_upload(existing=True):
                 if target_remote == remote_path:
                     self.log(f"[EDIT] Save overwrite -> {target_remote}")
                 else:
                     self.log(f"[EDIT] Save As -> {target_remote}")
 
                 def upload_worker():
-                    with self._scp_lock:
-                        res2 = self.ssh.scp_put(
-                            tmp_local,
-                            target_remote,
-                            timeout=self.ssh_timeout,
-                        )
+                    try:
+                        with self._scp_lock:
+                            if save_backup:
+                                download = (lambda path: self.ssh.scp_get(target_remote, path, timeout=self.ssh_timeout)) if existing else None
+                                folder = save_local_review(EXPORTS_DIR, self.host, self.port, target_remote, content, download)
+                                self.log(f"[EDIT] Local backup and review saved: {folder}")
+                            res2 = self.ssh.scp_put(tmp_local, target_remote, timeout=self.ssh_timeout)
+                    except Exception as error:
+                        res2 = dict(success=False, out='', err='Backup or upload failed: ' + str(error))
 
                     def done():
+                        nonlocal original_content
+                        editor_saving[0] = False
+                        self._file_transfer_active = False
+                        if not win.winfo_exists():
+                            return
                         if not res2["success"]:
                             err2 = (res2["err"] or res2["out"] or "").strip()
                             self.log(f"[EDIT ERROR] Save upload failed: {err2}")
                             self._popup_error("Save", f"Upload failed:\n{err2}", parent=win)
                             return
 
+                        if target_remote == remote_path:
+                            original_content = content
                         self.log("[EDIT] Save upload done.")
                         self.refresh_file_list()
 
@@ -4920,6 +5023,36 @@ class RemoteBorneApp:
 
                 threading.Thread(target=upload_worker, daemon=True).start()
 
+            def prepare_upload():
+                if editor_saving[0] or getattr(self, "_file_transfer_active", False) or not self.connected:
+                    self._popup_warning("Save", "Wait for transfers to finish and ensure this session is connected.", parent=win)
+                    return
+                editor_saving[0] = True
+                self._file_transfer_active = True
+                if not save_backup:
+                    do_upload()
+                    return
+                quoted = shlex.quote(target_remote)
+                parent_dir = shlex.quote(posixpath.dirname(target_remote) or '.')
+                command = (f"if test -f {quoted}; then printf RBM_FILE; "
+                           f"elif test -e {quoted} || test -L {quoted}; then exit 1; "
+                           f"elif test -d {parent_dir} && test -x {parent_dir}; then printf RBM_NEW; else exit 1; fi")
+                def checked(result):
+                    lines = (result.get('out') or '').strip().splitlines()
+                    marker = lines[-1] if lines else ''
+                    if not result.get('success') or marker not in ('RBM_FILE', 'RBM_NEW'):
+                        editor_saving[0] = False
+                        self._file_transfer_active = False
+                        self._popup_error("Save", "Cannot check the original file for local backup. No upload was started.", parent=win)
+                        return
+                    do_upload(existing=marker == 'RBM_FILE')
+                if not self.ssh_queue.execute(command, callback=checked,
+                        timeout=self.ssh_timeout, auto_retry=False, log_errors=True,
+                        command_type='editor_backup_check', label='Check original before local backup'):
+                    editor_saving[0] = False
+                    self._file_transfer_active = False
+                    self._popup_warning("Save", "File check could not be queued. No upload was started.", parent=win)
+
             def on_exists_check(res):
                 if res.get("success"):
                     if not messagebox.askyesno(
@@ -4928,10 +5061,10 @@ class RemoteBorneApp:
                         parent=win,
                     ):
                         return
-                do_upload()
+                prepare_upload()
 
             if not check_existing:
-                do_upload()
+                prepare_upload()
                 return
 
             self.ssh_queue.execute(
@@ -4945,14 +5078,15 @@ class RemoteBorneApp:
                 label="Check remote file",
             )
 
-        def save_direct():
-            if not messagebox.askyesno(
-                "Save",
-                "Do you want to save the updates made to this file?",
-                parent=win,
-            ):
+        def review_upload(target_remote, check_existing):
+            if editor_saving[0]:
                 return
-            _write_local_and_upload(remote_path, check_existing=False)
+            content = txt.get("1.0", "end-1c").replace("\r\n", "\n").replace("\r", "\n")
+            return open_review(win, target_remote, original_content if target_remote == remote_path else '', content,
+                lambda save_backup: _write_local_and_upload(target_remote, check_existing, content, save_backup))
+
+        def save_direct():
+            return review_upload(remote_path, False)
 
         def save_and_upload():
             user_name = simpledialog.askstring(
@@ -4973,12 +5107,14 @@ class RemoteBorneApp:
                 target_remote = user_name
             else:
                 target_remote = self._join_remote(posixpath.dirname(remote_path), user_name)
-            _write_local_and_upload(target_remote)
+            review_upload(target_remote, True)
 
         # Compat safety: older UI variants may still reference save_as_upload
         # during local merges/conflicts. Keep alias to avoid runtime NameError.
         save_as_upload = save_and_upload
 
+        ttk.Button(btn_bar, text="Compare", command=lambda: open_review(
+            win, remote_path, original_content, txt.get("1.0", "end-1c"))).pack(side="left", padx=5, pady=5)
         ttk.Button(btn_bar, text="Find", command=open_find_dialog).pack(
             side="left", padx=5, pady=5
         )
@@ -5091,6 +5227,42 @@ class RemoteBorneApp:
     # ==================================================================
     # ENERGY MANAGER – CosPhi (ULTIMATE)
     # ==================================================================
+    def send_idle_command(self):
+        """Explicit one-shot Idle request to this session's charger."""
+        if self._sequence_operation_blocked("Sending Idle mode"):
+            return
+        if not self.connected:
+            self._popup_warning("Idle", "Please connect first.")
+            return
+        if getattr(self, "_idle_pending", False):
+            return
+        self._safe_mark_user_command()
+        self._idle_pending = True
+        if self.btn_idle:
+            self.btn_idle.configure(state="disabled")
+        self.log(f"[IDLE] Requesting Idle on {self.host}:{self.port}...")
+        def received(result):
+            self._idle_pending = False
+            if result.get("success"):
+                self.log("[IDLE] Command completed successfully (no automatic retry).")
+            else:
+                self.log("[IDLE ERROR] " + (result.get("err") or result.get("out") or "Unknown error"))
+            if not self._closing:
+                self._update_controls_state()
+        try:
+            queued = self.ssh_queue.execute(
+                ENERGY_TOOL_RESOLVE + 'LD_LIBRARY_PATH=/usr/local/lib "$EM_TOOL" -S -a -s ocpp -m Idle',
+                callback=received, timeout=self.ssh_timeout, auto_retry=False,
+                label="Idle mode", silent=False, dedupe_key="idle_mode")
+        except Exception:
+            self._idle_pending = False
+            self._update_controls_state()
+            raise
+        if not queued:
+            self._idle_pending = False
+            self._update_controls_state()
+            self.log("[IDLE] Request not queued; no command sent.")
+
     def send_cosphi_command(self):
         if self._sequence_operation_blocked("Sending a CosPhi setpoint"):
             return
@@ -6615,7 +6787,29 @@ class RemoteBorneApp:
             prefill_command(initial_command)
 
     
-    def open_network_config(self):
+    def open_device_discovery(self):
+        try:
+            from .network_tools_ui import open_discovery
+        except ImportError:
+            from network_tools_ui import open_discovery
+        return open_discovery(self.root, lambda address: self.open_network_config(discovered_host=address))
+
+    def open_connection_diagnostic(self):
+        try:
+            from .network_tools_ui import open_diagnostic
+        except ImportError:
+            from network_tools_ui import open_diagnostic
+        # A separate backend: no SSHManager reconnect, events or queue changes.
+        original = self.ssh.backend
+        backend = type(original)(self.host, self.user, self.password, self.port,
+                                 plink_path=original.plink_path, pscp_path=original.pscp_path,
+                                 host_key=original.host_key)
+        return open_diagnostic(self.root, self.host, self.port,
+                               lambda: backend.exec('echo connected', timeout=8))
+
+    def open_network_config(self, discovered_host=None):
+        if callable(getattr(self.root, "edit_profile", None)):
+            return self.root.edit_profile(discovered_host)
         """
         Ouvre la fenêtre Network config (network_config.py) en éditant CONFIG_PATH,
         puis recharge self.config / self.host / self.user / self.port après Save.
@@ -6699,7 +6893,7 @@ class RemoteBorneApp:
                 )
 
         # Appel explicite avec CONFIG_PATH + callback
-        open_network_config(self.root, CONFIG_PATH, on_saved)
+        open_network_config(self.root, CONFIG_PATH, on_saved, discovered_host=discovered_host)
 
     def _restart_application(self):
         try:
@@ -6778,7 +6972,11 @@ class RemoteBorneApp:
     # ==================================================================
     # EXIT
     # ==================================================================
-    def on_exit(self):
+    def on_exit(self, close_session=True):
+        if close_session and callable(getattr(self.root, "on_close", None)):
+            return self.root.on_close()
+        if self._closing:
+            return
         self._closing = True
         recorder = getattr(self, "diagnostic_recorder", None)
         if recorder and recorder.session:
@@ -6798,7 +6996,8 @@ class RemoteBorneApp:
         except Exception:
             pass
         self._stop_local_simulator_server()
-        self.root.after(150, self.root.destroy)
+        if close_session:
+            self.root.after(150, self.root.destroy)
 
     # --------------------------------------------------------------
     # Helpers pour popups MODALES et toujours au premier plan
@@ -6846,13 +7045,17 @@ def start_app():
         except (AttributeError, OSError) as exc:
             print(f"[ICON] Unable to set Windows application identity: {exc}")
     cfg = load_config()
-    app = RemoteBorneApp(cfg)
+    try:
+        from .machines_ui import MachinesWorkspace
+    except ImportError:
+        from machines_ui import MachinesWorkspace
+    app = MachinesWorkspace(cfg, os.path.join(CONFIG_DIR, "machines.ini"), RemoteBorneApp)
     try:
         app.root.mainloop()
     except KeyboardInterrupt:
         print("[INFO] KeyboardInterrupt received, closing application...")
         try:
-            app.on_exit()
+            app.close()
         except Exception:
             try:
                 app.root.destroy()

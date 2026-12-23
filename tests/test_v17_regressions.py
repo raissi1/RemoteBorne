@@ -619,8 +619,8 @@ class TestSafetyRegressionGuards(unittest.TestCase):
         self.assertEqual(RemoteBorneApp.__module__, "src.RemoteBorneManager")
         source = (ROOT / "src" / "RemoteBorneManager.py").read_text(encoding="utf-8")
         help_source = (ROOT / "src" / "open_help.py").read_text(encoding="utf-8")
-        self.assertIn('APP_VERSION = "17.1.0"', source)
-        self.assertIn("V17.1.0", help_source)
+        self.assertIn('APP_VERSION = "18.0.0"', source)
+        self.assertIn("V18.0.0", help_source)
 
     def test_build_artifacts_match_the_v17_runtime(self):
         script = (ROOT / "build_rbm.ps1").read_text(encoding="utf-8")
@@ -640,7 +640,7 @@ class TestSafetyRegressionGuards(unittest.TestCase):
         }
         self.assertIn(("tools/simulator/rbm_local_evse_simulator.py", "tools/simulator"), data_entries)
         self.assertIn("collect_all('paramiko')", spec)
-        self.assertIn("RBM_V17_", script)
+        self.assertIn("RBM_V18_", script)
         self.assertIn("'setpoint_validation'", spec)
         self.assertIn("Build output is incomplete", script)
 
@@ -936,7 +936,7 @@ class TestSafetyRegressionGuards(unittest.TestCase):
 
     def test_build_bundles_the_integrated_simulator(self):
         source = (ROOT / "build_rbm.ps1").read_text(encoding="utf-8")
-        self.assertIn('--add-data "tools\\simulator\\rbm_local_evse_simulator.py;tools\\simulator"', source)
+        self.assertIn('--add-data "$simulatorFile;tools\\simulator"', source)
         self.assertIn('$simulatorTarget = Join-Path $distApp "tools\\simulator"', source)
         self.assertIn('Copy-Item (Join-Path $simulatorSource "rbm_local_evse_simulator.py") $simulatorTarget -Force', source)
         self.assertIn('"tools\\simulator\\rbm_local_evse_simulator.py"', source)

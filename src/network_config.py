@@ -16,7 +16,7 @@ except ImportError:
         from src.utils_ui import center_window, ScrollableFrame, ui_font, mono_font
 
 
-def open_network_config(parent, config_path, on_saved=None):
+def open_network_config(parent, config_path, on_saved=None, discovered_host=None):
     """
     Ouvre la configuration réseau (SSH + PATHS) en modal strict.
 
@@ -103,8 +103,18 @@ def open_network_config(parent, config_path, on_saved=None):
         row=1, column=0, sticky="w", padx=10, pady=5
     )
     ip_entry = ttk.Entry(main_frame)
-    ip_entry.insert(0, cfg["SSH"].get("host", ""))
-    ip_entry.grid(row=1, column=1, columnspan=2, sticky="ew", padx=10)
+    ip_entry.insert(0, discovered_host if discovered_host is not None else cfg["SSH"].get("host", ""))
+    ip_entry.grid(row=1, column=1, sticky="ew", padx=10)
+    def discover():
+        try:
+            from .network_tools_ui import open_discovery
+        except ImportError:
+            from network_tools_ui import open_discovery
+        def selected(address):
+            ip_entry.delete(0, 'end'); ip_entry.insert(0, address)
+        open_discovery(win, selected)
+    ttk.Button(main_frame, text="Discover…", command=discover).grid(row=1, column=2, padx=4)
+
 
     ttk.Label(main_frame, text="Username:").grid(
         row=2, column=0, sticky="w", padx=10, pady=5

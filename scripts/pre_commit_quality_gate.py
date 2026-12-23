@@ -9,6 +9,8 @@ import pathlib
 import subprocess
 import sys
 import tokenize
+import zipfile
+import xml.etree.ElementTree as ET
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -64,19 +66,41 @@ def check_readable_test_sequence() -> None:
     print("[OK] Test Sequence source is readable and auditable")
 
 
-def check_v17_documents() -> None:
+def check_delivery_documents() -> None:
+    namespace = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
     for language in ("FR", "EN"):
         folder = SRC / "documents" / language
-        documents = sorted(folder.glob("RBM_V17_*.docx"))
+        documents = sorted(folder.glob("RBM_V18_*.docx"))
         if len(documents) != 2:
-            fail(
-                f"Expected two V17 delivery documents in {folder}; found {len(documents)}"
-            )
-    print("[OK] V17 EN/FR delivery documents are present")
+            fail(f"Expected two V18 delivery documents in {folder}; found {len(documents)}")
+        for path in documents:
+            mirror = ROOT / "documents" / language / path.name
+            if not mirror.is_file() or path.read_bytes() != mirror.read_bytes():
+                fail(f"V18 document copy differs or is missing: {mirror}")
+            try:
+                with zipfile.ZipFile(path) as archive:
+                    if archive.testzip() is not None:
+                        fail(f"Corrupt DOCX: {path}")
+                    tree = ET.fromstring(archive.read("word/document.xml"))
+                    text = " ".join(node.text or "" for node in tree.findall(".//w:t", namespace))
+                    for part in archive.namelist():
+                        if part.startswith(("word/header", "word/footer")) and part.endswith(".xml"):
+                            xml = ET.fromstring(archive.read(part))
+                            label = " ".join(node.text or "" for node in xml.findall(".//w:t", namespace))
+                            if "V18" not in label:
+                                fail(f"Outdated document header/footer: {path} ({part})")
+            except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError) as error:
+                fail(f"Invalid DOCX {path}: {error}")
+            for marker in ("V18", "machines.ini", "Bonjour", "export/review"):
+                if marker not in text:
+                    fail(f"Missing V18 documentation topic {marker}: {path}")
+            if "Campaign_Validation" in path.name and not all(case in text for case in ("T120", "T139")):
+                fail(f"Missing V18 validation cases: {path}")
+    print("[OK] V18 EN/FR delivery documents are valid and synchronized")
 
 
 def check_regression_tests() -> None:
-    """Run the headless V17 checks without leaving bytecode in the project."""
+    """Run the headless regression checks without leaving bytecode in the project."""
     tests = ROOT / "tests"
     if not tests.is_dir():
         fail("Regression test folder is missing")
@@ -93,7 +117,7 @@ def check_regression_tests() -> None:
     if result.returncode:
         details = (result.stdout + result.stderr).strip()
         fail(f"Regression tests failed:\n{details}")
-    print("[OK] Headless V17 regression tests passed")
+    print("[OK] Headless regression tests passed")
 
 
 def main() -> int:
@@ -101,7 +125,7 @@ def main() -> int:
     check_python_syntax()
     check_entrypoints()
     check_readable_test_sequence()
-    check_v17_documents()
+    check_delivery_documents()
     check_regression_tests()
     print("\n[SUCCESS] Quality gate passed.")
     return 0

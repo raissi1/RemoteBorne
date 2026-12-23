@@ -32,7 +32,7 @@ la vérification de la barre de titre, des icônes et de la mise à l'échelle W
 .\build_rbm.ps1
 ```
 
-Le script utilise `.venv\Scripts\python.exe` en priorité, même sans activation.
+Le script privilégie `RBM_PYTHON`, puis `.venv-build\Scripts\python.exe`, puis `.venv\Scripts\python.exe`, même sans activation.
 `RBM_PYTHON` permet de sélectionner explicitement un autre interpréteur.
 Utiliser Python 3.10 à 3.14 ; Python 3.12 est recommandé. Si des dépendances manquent :
 
@@ -46,14 +46,34 @@ le script sans supprimer la version portable précédente. Après réussite,
 l'ancien dossier est conservé dans `dist\RBM-backup-<date>` et le nouveau dans
 `dist\RBM`. Distribuer tout ce nouveau dossier.
 
-La livraison contient un modèle de configuration propre ; elle n'inclut ni
-`config.ini` personnel ni l'état généré par le simulateur. Au premier lancement,
-configurer la borne depuis Network Configuration. Les anciens réglages restent
-dans la sauvegarde de la version précédente.
+La livraison inclut les modèles de configuration et **`config/machines.ini`**, avec
+les mots de passe enregistrés. Le fichier du projet est prioritaire, sinon celui de
+l’ancienne portable est repris ; sans fichier existant, un fichier vide est créé.
+Aucun `config.ini` personnel ni état de simulateur n’est copié automatiquement.
 
-PyInstaller peut régénérer `RBM.spec`. Si Git bloque une mise à jour à cause de ce
-fichier généré, le sauvegarder ou le mettre de côté avec `git stash push -- RBM.spec`
-avant `git pull`. Ne pas rétablir toute l'arborescence pour résoudre ce seul fichier.
+Le build inclut explicitement Tcl/Tk et exige `[OK] Packaged Tcl/Tk startup` avant
+publication. Les fichiers `init.tcl`, `tk.tcl` et `ttk/ttk.tcl` doivent être présents
+sous `_internal`. Copier toute la portable, jamais seulement `RBM.exe`.
+Le spec généré reste en staging et ne modifie plus le `RBM.spec` suivi par Git.
+
+Les quatre documents courants sont les **V18** de `src/documents/FR` et `EN`.
+Leurs copies publiques dans `documents/FR` et `EN` doivent être identiques.
+Le contrôle qualité vérifie la structure DOCX et les rubriques V18 ; le build
+ne distribue plus les archives V15–V17.
+
+## Régénérer les documents V18
+
+Uniquement sur un poste de rédaction (pas nécessaire pour construire l’EXE) :
+
+```powershell
+python -m pip install -r scripts/requirements-docs.txt
+python scripts/generate_v18_documents.py
+python -B scripts/pre_commit_quality_gate.py
+```
+
+Le générateur conserve les cas historiques du PVAL, adapte T02/T14/T30 au flux
+V18 et ajoute T120–T139. Les cases de résultat sont à renseigner par la campagne ;
+les documents ne constituent pas une attestation de validation.
 
 ## Essai manuel de la livraison
 

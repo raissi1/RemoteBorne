@@ -94,19 +94,60 @@ with tempfile.TemporaryDirectory() as directory:
         r.update()
         assert text.cget('background') == app.style.lookup('TEntry', 'fieldbackground')
         assert text.get('1.0', 'end-1c') == content
-        with patch.object(app.ssh, 'scp_put', return_value={'success': True, 'out': '', 'err': ''}) as upload, \
+        def download_original(remote, path, **kwargs):
+            pathlib.Path(path).write_text(content, encoding='utf-8')
+            return {'success': True, 'out': '', 'err': ''}
+        with patch('src.RemoteBorneManager.EXPORTS_DIR', str(pathlib.Path(directory) / 'export')), \
+             patch.object(app.ssh, 'scp_get', side_effect=download_original) as download, \
+             patch.object(app.ssh, 'scp_put', return_value={'success': True, 'out': '', 'err': ''}) as upload, \
              patch.object(app, 'refresh_file_list'), \
              patch('src.RemoteBorneManager.messagebox.askyesno', return_value=True), \
              patch('src.RemoteBorneManager.simpledialog.askstring', return_value='copy.properties'), \
              patch('src.RemoteBorneManager.threading.Thread', side_effect=lambda target, **kw: Mock(start=target)):
-            button(editor, 'Save').invoke()
+            def review_window():
+                return next(w for w in editor.winfo_children() if isinstance(w, tk.Toplevel) and w.winfo_exists())
+            text.insert('end', 'pending=4\n')
+            button(editor, 'Save').invoke(); r.update()
+            button(review_window(), 'Close').invoke(); r.update()
+            upload.assert_not_called()
+            assert local.read_text(encoding='utf-8') == content
+            text.delete('1.0', 'end'); text.insert('1.0', content)
+            button(editor, 'Save').invoke(); r.update()
+            button(review_window(), 'Upload').invoke()
+            # A failed backup must never reach SCP or leave the session busy.
+            with patch.object(app, '_popup_error'):
+                app.ssh_queue.execute.call_args.kwargs['callback']({'success': False})
+            upload.assert_not_called()
+            assert not app._file_transfer_active
+            button(editor, 'Save').invoke(); r.update()
+            button(review_window(), 'Upload').invoke()
+            with patch.object(app.ssh, 'scp_get', return_value={'success': False}), patch.object(app, '_popup_error'):
+                app.ssh_queue.execute.call_args.kwargs['callback']({'success': True, 'out': 'RBM_FILE'})
+                r.update()
+            upload.assert_not_called()
+            assert not app._file_transfer_active
+            button(editor, 'Save').invoke(); r.update()
+            button(review_window(), 'Upload').invoke()
+            app.ssh_queue.execute.call_args.kwargs['callback']({'success': True, 'out': 'Welcome\nRBM_FILE'})
             r.update()
             assert upload.call_args.args[:2] == (str(local), '/grid/test.properties')
             assert local.read_text(encoding='utf-8') == content
-            button(editor, 'Save As').invoke()
+            button(editor, 'Save As').invoke(); r.update()
+            button(review_window(), 'Upload').invoke()
             app.ssh_queue.execute.call_args.kwargs['callback']({'success': False})
+            app.ssh_queue.execute.call_args.kwargs['callback']({'success': True, 'out': 'RBM_NEW'})
             r.update()
             assert upload.call_args.args[:2] == (str(local), '/grid/copy.properties')
+            # Unchecking local backup bypasses both the download and export creation.
+            before = list((pathlib.Path(directory) / 'export' / 'review').iterdir())
+            download.reset_mock(); app.ssh_queue.execute.reset_mock()
+            button(editor, 'Save').invoke(); r.update()
+            review = review_window()
+            option = next(w for w in children(review) if w.winfo_class() == 'TCheckbutton')
+            option.invoke(); button(review, 'Upload').invoke(); r.update()
+            download.assert_not_called(); app.ssh_queue.execute.assert_not_called()
+            assert list((pathlib.Path(directory) / 'export' / 'review').iterdir()) == before
+            assert upload.call_args.args[:2] == (str(local), '/grid/test.properties')
         app._close_editor_window()
         assert not local.exists()
         debug = DebugLogsWindow(r, ('127.0.0.1', 'user', 'test'))
